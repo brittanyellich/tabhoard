@@ -1,0 +1,79 @@
+name: Validate and deploy Tabhoard
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: tabhoard-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Tests and formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version: "24.16.0"
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run check
+
+  deploy:
+    name: Deploy to Cloudflare
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_ORIGIN: ${{ vars.TABHOARD_APP_ORIGIN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version: "24.16.0"
+      - name: Deploy the Worker and container
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "::error::Set the CLOUDFLARE_API_TOKEN secret and CLOUDFLARE_ACCOUNT_ID variable."
+            exit 1
+          fi
+          node --input-type=module -e '
+            const origin = process.env.APP_ORIGIN;
+            if (!origin || !origin.startsWith("https://") || new URL(origin).origin !== origin) {
+              throw new Error("TABHOARD_APP_ORIGIN must be an HTTPS origin without a trailing slash.");
+            }
+          '
+          npm exec --yes --package=wrangler@4.171.0 -- wrangler deploy --keep-vars --var "APP_ORIGIN:$APP_ORIGIN"
+      - name: Check the public site and MCP discovery
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 --max-time 40 "$APP_ORIGIN/health"
+          curl --fail --silent --show-error --max-time 40 "$APP_ORIGIN/" --output /dev/null
+          curl --fail --silent --show-error --max-time 40 "$APP_ORIGIN/.well-known/oauth-protected-resource/mcp" |
+            node --input-type=module -e '
+              import { readFileSync } from "node:fs";
+              import assert from "node:assert/strict";
+              const metadata = JSON.parse(readFileSync(0, "utf8"));
+              assert.equal(metadata.resource, process.env.APP_ORIGIN + "/mcp");
+              assert.ok(metadata.scopes_supported.includes("saves"));
+            '
