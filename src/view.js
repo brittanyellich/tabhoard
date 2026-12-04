@@ -94,7 +94,7 @@ export function landing(origin, example) {
             <p id="reference-cli" class="muted">From the Tabhoard checkout, run this in your terminal.</p>
             <pre>npm run connect -- ${mcp}</pre>
           </div>
-          <aside class="notice">${icon("globe")}<p><strong>Every save is public.</strong> Saves are written to your Atmosphere account. Anyone can see them on your Tabhoard page and in compatible apps.</p></aside>
+          <aside class="notice">${icon("globe")}<p><strong>Every save is public.</strong> Saves are written to your <a href="https://atproto.com">Atmosphere account</a>. Anyone can see them on your Tabhoard page and in compatible apps.</p></aside>
         </div>
         <img class="hero-art" src="/brand/hero.webp" alt="">
       </section>
