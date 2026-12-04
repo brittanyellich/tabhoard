@@ -32,7 +32,9 @@ function layout(title, body, canonical) {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 ${canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : ""}
-<link rel="icon" href="/brand/mark.png">
+<link rel="icon" href="/favicon.ico">
+${[16, 32, 48, 192, 512].map((size) => `<link rel="icon" type="image/png" sizes="${size}x${size}" href="/favicon-${size}.png">`).join("\n")}
+<link rel="apple-touch-icon" sizes="180x180" href="/favicon-180.png">
 <link rel="stylesheet" href="/style.css">
 <script src="/copy.js" defer></script>
 </head><body>${body}</body></html>`;
