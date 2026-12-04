@@ -157,7 +157,7 @@ function renderBook({ hiveId, title, authors, createdAt }) {
     ? `<a class="save-title" rel="noreferrer" href="https://bookhive.buzz/books/${bookId}">${safeTitle}</a>`
     : safeTitle;
   return `<li class="save-row"><span class="book-cover" aria-hidden="true">${icon("book")}
-    ${bookId ? `<img data-shelf-image src="https://bookhive.buzz/images/books/${bookId}?w=168" alt="" width="56" height="84" loading="lazy" decoding="async">` : ""}
+    ${bookId ? `<img data-shelf-image src="https://bookhive.buzz/images/books/${bookId}?w=192" alt="" width="64" height="96" loading="lazy" decoding="async">` : ""}
     </span>
     <div><h3 class="save-title">${titleContent}</h3>
       <p class="book-author">${escapeHtml(String(authors ?? "").replaceAll("\t", ", "))}</p>

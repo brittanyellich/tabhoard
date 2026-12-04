@@ -229,7 +229,7 @@ test("SDK MCP OAuth, native PDS records, retries, existing CID and signed-out co
   );
   assert.ok(
     html.includes(
-      `src="https://bookhive.buzz/images/books/${EARTHSEA.id}?w=168"`,
+      `src="https://bookhive.buzz/images/books/${EARTHSEA.id}?w=192"`,
     ),
   );
   assert.ok(
