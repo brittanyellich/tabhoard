@@ -106,7 +106,7 @@ export function landing(origin, example) {
       <section class="wide split features">
         <div class="stack"><h2>What it saves</h2>
           <div class="feature"><span class="feature-icon">${icon("link")}</span><div><h3>Links</h3><p>Articles, docs, and movie links to revisit. Link saves also go to your Tabhoard collection in Semble.</p></div></div>
-          <div class="feature"><span class="feature-icon purple">${icon("book")}</span><div><h3>Want to Read</h3><p>Books you plan to read, saved to your BookHive Want to Read shelf.</p></div></div>
+          <div class="feature"><span class="feature-icon purple">${icon("book")}</span><div><h3>Want to Read</h3><p>Books you plan to read, saved to your BookHive Want to Read shelf.</p><p><a href="#find-books">Find a book to save</a></p></div></div>
         </div>
         <div class="stack"><h2>Things to ask your agent</h2><ul class="prompts">
           <li>“Save this article to my Tabhoard.”</li>
@@ -120,6 +120,11 @@ export function landing(origin, example) {
           <li>Share the authorization link. The person enters their handle or DID and approves access.</li>
           <li>Save and list the person’s public links and books. Check with them before saving anything private.</li>
           <li>Share the public page URL returned by Tabhoard.</li></ol>
+        <section id="find-books" class="stack" aria-labelledby="find-books-title">
+          <h3 id="find-books-title">Find a book to save</h3>
+          <p><a href="https://bookhive.buzz/search">Search BookHive</a> by title or author. Open the matching result and give your connected agent the title and author. If Tabhoard offers multiple matches, tell the agent which one you mean.</p>
+          <p>Try asking your agent: “Add A Wizard of Earthsea by Ursula K. Le Guin to my Tabhoard Want to Read shelf.”</p>
+        </section>
       </div></section>
     </main>${footer(true)}`,
     origin + "/",
@@ -137,20 +142,30 @@ function renderLink({ url, title, createdAt }) {
   const domain = new URL(url).hostname;
   const date = savedDate(createdAt);
   return `<li class="save-row"><span class="link-initial" aria-hidden="true">${escapeHtml(domain.charAt(0).toUpperCase())}</span>
-    <div><a class="save-title" rel="noreferrer" href="${escapeHtml(url)}">${escapeHtml(title || url)}</a>
+    <div><a class="save-title" target="_blank" rel="noopener noreferrer" href="${escapeHtml(url)}">${escapeHtml(title || url)}</a>
     <p class="save-meta">${escapeHtml(domain)}${date ? " · " + date : ""}</p></div></li>`;
 }
 
-function renderBook({ title, authors, createdAt }) {
-  return `<li class="save-row"><span class="book-cover" aria-hidden="true">${icon("book")}</span>
-    <div><h3 class="save-title">${escapeHtml(title)}</h3>
+function renderBook({ hiveId, title, authors, createdAt }) {
+  const safeTitle = escapeHtml(title);
+  const bookId =
+    typeof hiveId === "string" && /^bk_[\w-]+$/.test(hiveId)
+      ? encodeURIComponent(hiveId)
+      : undefined;
+  const titleContent = bookId
+    ? `<a class="save-title" rel="noreferrer" href="https://bookhive.buzz/books/${bookId}">${safeTitle}</a>`
+    : safeTitle;
+  return `<li class="save-row"><span class="book-cover" aria-hidden="true">${icon("book")}
+    ${bookId ? `<img data-shelf-image src="https://bookhive.buzz/images/books/${bookId}?w=168" alt="" width="56" height="84" loading="lazy" decoding="async">` : ""}
+    </span>
+    <div><h3 class="save-title">${titleContent}</h3>
       <p class="book-author">${escapeHtml(String(authors ?? "").replaceAll("\t", ", "))}</p>
       <p class="save-meta">${savedDate(createdAt)}</p></div></li>`;
 }
 
 export function publicPage(origin, account, saves, selected) {
-  const { did, handle } = account;
-  const name = escapeHtml(handle?.split(".")[0] || "Public saves");
+  const { did, handle, displayName, avatar } = account;
+  const name = displayName || handle?.split(".")[0] || "Public saves";
   const identity = escapeHtml(handle ? "@" + handle : did);
   const url = origin + "/u/" + encodeURIComponent(did);
   const tabs = [
@@ -170,12 +185,14 @@ export function publicPage(origin, account, saves, selected) {
     },
   ];
   return layout(
-    `Public saves · ${handle || did}`,
+    `Public saves · ${displayName || handle || did}`,
     `${publicHeader()}
     <main class="narrow shelf">
       <section class="profile" aria-label="Account">
-        <div class="profile-info"><span class="avatar" aria-hidden="true">${escapeHtml((handle || "T").charAt(0).toUpperCase())}</span>
-          <div><h1>${name}</h1><p class="identity">${identity}</p><p class="public-note">${icon("globe")} Public saves. Anyone can see this page.</p></div></div>
+        <div class="profile-info"><span class="avatar" aria-hidden="true">${escapeHtml((displayName || handle || "T").charAt(0).toUpperCase())}
+          ${avatar ? `<img data-shelf-image src="${escapeHtml(avatar)}" alt="" width="80" height="80" decoding="async">` : ""}
+        </span>
+          <div><h1>${escapeHtml(name)}</h1><p class="identity">${identity}</p><p class="public-note">${icon("globe")} Public saves. Anyone can see this page.</p></div></div>
         ${saves.urls.length || saves.books.length ? `<img class="shelf-art" src="/brand/${selected}.webp" alt="">` : ""}
       </section>
       <nav class="shelf-tabs" aria-label="Saves">${tabs.map(({ label, id, items }) => `<a href="${url}?view=${id}" ${selected === id ? 'aria-current="page"' : ""}>${label} <span>${items.length}</span></a>`).join("")}</nav>
@@ -190,7 +207,7 @@ export function publicPage(origin, account, saves, selected) {
             }</section>`,
         )
         .join("")}
-    </main>${footer()}`,
+    </main>${footer()}<script src="/shelf-images.js" defer></script>`,
     url,
   );
 }

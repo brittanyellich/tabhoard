@@ -221,8 +221,26 @@ test("SDK MCP OAuth, native PDS records, retries, existing CID and signed-out co
   ]) {
     assert.ok(html.includes(text), text);
   }
+  assert.ok(html.includes(`href="https://bookhive.buzz/books/${EARTHSEA.id}"`));
+  assert.ok(html.includes(`href="https://bookhive.buzz/books/${EXTERNAL.id}"`));
+  assert.match(html, /<h1>Fixture Reader<\/h1>/);
+  assert.ok(
+    html.includes('src="https://cdn.bsky.app/img/avatar/plain/fixture"'),
+  );
+  assert.ok(
+    html.includes(
+      `src="https://bookhive.buzz/images/books/${EARTHSEA.id}?w=168"`,
+    ),
+  );
+  assert.ok(
+    html.includes(
+      `target="_blank" rel="noopener noreferrer" href="${ARTICLE}"`,
+    ),
+  );
   assert.doesNotMatch(html, /Tehanu|Worth revisiting/);
-  assert.match(await (await fetch(origin)).text(), /Tabhoard.*\/mcp/s);
+  const landing = await (await fetch(origin)).text();
+  assert.match(landing, /Tabhoard.*\/mcp/s);
+  assert.ok(landing.includes('href="https://bookhive.buzz/search"'));
 });
 
 test("repository CAS prevents races and resolves a lost response using the committed CID", async (t) => {

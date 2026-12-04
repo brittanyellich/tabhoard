@@ -141,6 +141,11 @@ export async function startFixture({ port = 0, seed = false } = {}) {
         approvals.del(code);
         return { did: DID, state };
       },
+      publicProfile: async (did) =>
+        did === DID && {
+          displayName: "Fixture Reader",
+          avatar: "https://cdn.bsky.app/img/avatar/plain/fixture",
+        },
       publicRepo: async (actor) =>
         [DID, HANDLE].includes(actor)
           ? {

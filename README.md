@@ -23,6 +23,12 @@ npm run connect -- http://127.0.0.1:3000/mcp save_book '{"title":"A Wizard of Ea
 
 The seeded Earthsea save returns `already_exists`. For a new book, try `{"title":"The Tombs of Atuan","author":"Ursula K. Le Guin"}`. A title-only Earthsea request returns two fixture choices.
 
+## Find a book to save
+
+Search [BookHive’s catalog](https://bookhive.buzz/search) by title or author. Open the matching result, then ask your connected agent to save the title and author. For example, “Add A Wizard of Earthsea by Ursula K. Le Guin to my Tabhoard Want to Read shelf.”
+
+The agent passes the title and author to `save_book`, which searches BookHive. If Tabhoard returns multiple matches, tell the agent which result to use so it can retry with that result’s `hiveId`.
+
 ## Application entry point
 
 `npm start` runs the actual application on loopback. It resolves AT Protocol accounts and uses BookHive’s public catalog. `APP_ORIGIN` defaults to `http://127.0.0.1:3000`. The selected production origin is `https://tabhoard.at`. With an HTTPS origin configured, the server expects the canonical domain to reach it through an HTTPS reverse proxy. `PORT` sets the local listen port.

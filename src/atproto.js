@@ -69,6 +69,34 @@ export async function xrpc(fetcher, method, { params, body } = {}) {
   return data;
 }
 
+async function blueskyProfile(did) {
+  try {
+    const profile = await xrpc(
+      (path, init) =>
+        oauthFetch(new URL(path, "https://public.api.bsky.app"), {
+          ...init,
+          signal: AbortSignal.timeout(2500),
+        }),
+      "app.bsky.actor.getProfile",
+      { params: { actor: did } },
+    );
+    if (profile.did !== did) return;
+    const displayName =
+      typeof profile.displayName === "string"
+        ? profile.displayName.trim()
+        : undefined;
+    const avatar =
+      typeof profile.avatar === "string" &&
+      URL.canParse(profile.avatar) &&
+      new URL(profile.avatar).origin === "https://cdn.bsky.app"
+        ? profile.avatar
+        : undefined;
+    return { displayName, avatar };
+  } catch {
+    // A hoard still works for accounts without a Bluesky profile.
+  }
+}
+
 export function repoClient({ did, publicFetch, writeFetch }) {
   return {
     read: (method, params) =>
@@ -206,6 +234,7 @@ export function createAtproto(
         }
       );
     },
+    publicProfile: blueskyProfile,
     async agentRepo(did) {
       const session = await oauth.restore(did);
       // Use the session's current audience for both the CAS scan and write.

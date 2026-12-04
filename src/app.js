@@ -16,7 +16,7 @@ export function createApp({ origin, atproto, example, store, proxy = false }) {
   app.use((_req, res, next) => {
     res.set({
       "Content-Security-Policy":
-        "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "default-src 'none'; style-src 'self'; img-src 'self' https://bookhive.buzz https://cdn.bsky.app; font-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'",
       "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
     });
@@ -77,7 +77,7 @@ export function createApp({ origin, atproto, example, store, proxy = false }) {
       "save_book",
       {
         description:
-          "Add an identified BookHive catalog book to your public Want to Read list. If the result is clarify, ask the user which choice they mean and retry with its hiveId. Any existing library entry is preserved with its current status.",
+          "Add a book to the public BookHive Want to Read shelf. Tabhoard searches the BookHive catalog when given a title; include the author if known. Browse https://bookhive.buzz/search to check titles and authors. If the result is clarify, ask the user which choice they mean and retry with that choice’s hiveId. If no book is found, check the catalog for the exact title or edition and ask the user before saving a different match. An existing library entry keeps its current status.",
         inputSchema: { title: bookText, author: bookText, hiveId: bookText },
         annotations: {
           destructiveHint: false,
@@ -138,9 +138,11 @@ export function createApp({ origin, atproto, example, store, proxy = false }) {
           "/u/" + encodeURIComponent(account.did) + query,
         );
       }
-      res.send(
-        publicPage(origin, account, await listSaves(account.repo), selected),
-      );
+      const [saves, profile] = await Promise.all([
+        listSaves(account.repo),
+        atproto.publicProfile(account.did),
+      ]);
+      res.send(publicPage(origin, { ...account, ...profile }, saves, selected));
     } catch {
       res.status(502).send(lookupError(actor, true));
     }
