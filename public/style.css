@@ -299,8 +299,19 @@ pre {
   background: transparent;
   padding: 0 10px 0 5px;
 }
-.lookup-input input:focus-visible {
-  outline-offset: -2px;
+.lookup-input:focus-within {
+  border-color: var(--purple);
+  outline: 1px solid var(--purple);
+}
+.lookup-input input:focus {
+  outline: none;
+}
+.lookup-feedback {
+  color: #9b3028;
+  font-size: 0.89rem;
+}
+.lookup-feedback:empty {
+  position: absolute;
 }
 .features {
   padding-block: 64px 24px;
@@ -385,6 +396,7 @@ footer {
   height: 40px;
 }
 .public-header .header-actions {
+  align-items: flex-start;
   gap: 8px;
   font-size: 0.89rem;
 }

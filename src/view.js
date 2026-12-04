@@ -43,11 +43,12 @@ function lookup(id, { compact = false, value = "" } = {}) {
     <label class="${compact ? "sr-only" : ""}" for="${id}">${compact ? "Find a hoard by handle" : "Handle or DID"}</label>
     <div class="lookup-row">
       <div class="lookup-input">${compact ? icon("search") : '<span aria-hidden="true">@</span>'}
-        <input id="${id}" name="actor" required maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false"
+        <input id="${id}" name="actor" required maxlength="256" aria-describedby="${id}-feedback" autocomplete="off" autocapitalize="none" spellcheck="false"
           placeholder="${compact ? "Find a hoard by handle" : "alice.bsky.social"}" value="${escapeHtml(value)}">
       </div>
       <button class="button secondary ${compact ? "compact-submit" : ""}">${compact ? "Find" : icon("search") + " Look up hoard"}</button>
     </div>
+    <p class="lookup-feedback" id="${id}-feedback" role="alert"></p>
   </form>`;
 }
 
@@ -55,7 +56,7 @@ function publicHeader() {
   return `<header class="public-header"><div class="narrow bar">${logo()}
     <div class="header-actions">${lookup("header-lookup", { compact: true })}
     <a class="button pill" href="/#connect">Connect your agent</a></div>
-  </div></header>`;
+  </div></header><script src="/lookup.js" defer></script>`;
 }
 
 function footer(landingPage = false) {
@@ -126,7 +127,7 @@ export function landing(origin, example) {
           <p>Try asking your agent: “Add A Wizard of Earthsea by Ursula K. Le Guin to my Tabhoard Want to Read shelf.”</p>
         </section>
       </div></section>
-    </main>${footer(true)}`,
+    </main>${footer(true)}<script src="/lookup.js" defer></script>`,
     origin + "/",
   );
 }
