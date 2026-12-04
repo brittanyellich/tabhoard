@@ -517,6 +517,24 @@ a.save-title:hover {
   border: 2px dashed var(--border);
   border-radius: 4px 8px 8px 4px;
 }
+.avatar,
+.book-cover {
+  position: relative;
+  overflow: hidden;
+}
+.avatar img,
+.book-cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--paper);
+}
+.avatar img[hidden],
+.book-cover img[hidden] {
+  display: none;
+}
 .empty-state,
 .lookup-error,
 .status-card {
