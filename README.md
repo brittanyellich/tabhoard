@@ -1,6 +1,6 @@
 # Tabhoard
 
-Ask an agent to save an article, a movie URL, or a book. Share a public page that combines your Semble URL cards and the books on your BookHive Want to Read shelf. A save expresses interest.
+Ask an agent to save an article, a movie URL, or a book. Share a public page that combines your Semble URL cards and the books on your BookHive Want to Read shelf. A save expresses interest. Your first link save creates or reuses a Semble collection called **Tabhoard**. Tabhoard adds each subsequent link save to that collection. Book saves use BookHive’s built-in Want to Read shelf.
 
 ## Local demo
 

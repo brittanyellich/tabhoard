@@ -143,7 +143,11 @@ export async function startFixture({ port = 0, seed = false } = {}) {
       },
       publicRepo: async (actor) =>
         [DID, HANDLE].includes(actor)
-          ? { did: DID, repo: repoClient({ did: DID, publicFetch }) }
+          ? {
+              did: DID,
+              handle: HANDLE,
+              repo: repoClient({ did: DID, publicFetch }),
+            }
           : undefined,
       agentRepo: async (did) => {
         if (did !== DID) throw new Error("Unknown fixture account.");

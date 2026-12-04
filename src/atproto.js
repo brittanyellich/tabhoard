@@ -3,10 +3,10 @@ import { getHandle, getPdsEndpoint } from "@atproto/common-web";
 import { IdResolver } from "@atproto/identity";
 import { NodeOAuthClient } from "@atproto/oauth-client-node";
 import { isValidDid, isValidHandle } from "@atproto/syntax";
-import { BOOK, CARD } from "./native.js";
+import { BOOK, CARD, COLLECTION, COLLECTION_LINK } from "./native.js";
 import { expiringStore } from "./store.js";
 
-const writeScopes = [CARD, BOOK].map(
+const writeScopes = [CARD, BOOK, COLLECTION, COLLECTION_LINK].map(
   (collection) => "repo:" + collection + "?action=create",
 );
 const scope = ["atproto", ...writeScopes].join(" ");
@@ -120,11 +120,21 @@ export function createAtproto(origin, catalogOrigin = "https://bookhive.buzz") {
         : null;
     if (!did) return;
     const doc = await resolver.did.resolve(did);
-    if (!doc || (!byDid && getHandle(doc) !== handle)) return;
+    if (!doc) return;
+    const claimedHandle = getHandle(doc);
+    if (!byDid && claimedHandle !== handle) return;
     const pds = getPdsEndpoint(doc);
     if (!pds) return;
     return {
       did,
+      handle:
+        !byDid ||
+        (claimedHandle &&
+          isValidHandle(claimedHandle) &&
+          (await resolver.handle.resolve(claimedHandle).catch(() => null)) ===
+            did)
+          ? claimedHandle
+          : undefined,
       publicFetch: (path, init) => safeFetch(new URL(path, pds), init),
     };
   }
@@ -133,7 +143,7 @@ export function createAtproto(origin, catalogOrigin = "https://bookhive.buzz") {
     const granted = (await session.getTokenInfo()).scope.split(" ");
     if (!writeScopes.every((required) => granted.includes(required))) {
       throw new Error(
-        "Approve create access to both save collections to connect.",
+        "Approve create access for Tabhoard saves and its Semble collection to connect.",
       );
     }
   }
@@ -160,7 +170,13 @@ export function createAtproto(origin, catalogOrigin = "https://bookhive.buzz") {
     },
     async publicRepo(actor) {
       const account = await identity(actor);
-      return account && { did: account.did, repo: repoClient(account) };
+      return (
+        account && {
+          did: account.did,
+          handle: account.handle,
+          repo: repoClient(account),
+        }
+      );
     },
     async agentRepo(did) {
       const session = await oauth.restore(did);

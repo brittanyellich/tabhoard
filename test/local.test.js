@@ -6,10 +6,13 @@ import { createAtproto } from "../src/atproto.js";
 import {
   BOOK,
   CARD,
+  COLLECTION,
+  COLLECTION_LINK,
   WANT,
   listRecords,
   normalizeUrl,
   saveUrl,
+  saveUrlToCollection,
 } from "../src/native.js";
 import { connectClient } from "../scripts/client.js";
 import { appProfile } from "../scripts/profile.js";
@@ -40,6 +43,16 @@ async function connect(fixture) {
       assert.equal(rejected.status, 400);
       const consent = await fetch(connectUrl, { headers: { Cookie: cookie } });
       assert.match(await consent.text(), /save public links and books/);
+      const invalid = await fetch(connectUrl.origin + "/oauth/connect", {
+        method: "POST",
+        headers: { Cookie: cookie, Origin: origin },
+        body: new URLSearchParams({
+          transaction: connectUrl.searchParams.get("transaction"),
+          actor: "unknown.example",
+        }),
+      });
+      assert.equal(invalid.status, 400);
+      assert.match(await invalid.text(), /aria-invalid="true"/);
       const form = await fetch(connectUrl.origin + "/oauth/connect", {
         method: "POST",
         redirect: "manual",
@@ -107,6 +120,11 @@ test("SDK MCP OAuth, native PDS records, retries, existing CID and signed-out co
   assert.equal(discovery.resource, origin + "/mcp");
   assert.deepEqual(discovery.scopes_supported, ["saves"]);
 
+  const empty = await fetch(origin + "/u/" + HANDLE + "?view=books");
+  assert.match(await empty.text(), /No books on the Want to Read list yet/);
+  const notFound = await fetch(origin + "/lookup?actor=%40unknown.example");
+  assert.equal(notFound.status, 404);
+  assert.match(await notFound.text(), /We couldn’t find that hoard/);
   const reviewedRecord = bookRecord(REVIEWED, {
     status: "buzz.bookhive.defs#finished",
     review: "Worth revisiting.",
@@ -133,6 +151,21 @@ test("SDK MCP OAuth, native PDS records, retries, existing CID and signed-out co
   const retry = await call("save_url", { url: ARTICLE });
   assert.equal(retry.outcome, "already_exists");
   assert.equal(retry.cid, article.cid);
+  assert.equal(retry.collectionUri, article.collectionUri);
+  assert.equal(retry.collectionLinkUri, article.collectionLinkUri);
+  const [collection] = await listRecords(repo, COLLECTION);
+  assert.equal(collection.uri, article.collectionUri);
+  assert.equal(collection.value.name, "Tabhoard");
+  const [membership] = await listRecords(repo, COLLECTION_LINK);
+  assert.deepEqual(membership.value.card, {
+    uri: article.uri,
+    cid: article.cid,
+  });
+  assert.deepEqual(membership.value.collection, {
+    uri: collection.uri,
+    cid: collection.cid,
+  });
+  assert.equal(membership.value.addedBy, DID);
   assert.equal(
     (await call("save_url", { url: " https://example.net/ " })).cid,
     existingLink.cid,
@@ -279,7 +312,7 @@ test("app profile matches its upstream schema and the PDS OAuth metadata request
   );
   assert.equal(
     clientMetadata.scope,
-    "atproto repo:network.cosmik.card?action=create repo:buzz.bookhive.book?action=create",
+    "atproto repo:network.cosmik.card?action=create repo:buzz.bookhive.book?action=create repo:network.cosmik.collection?action=create repo:network.cosmik.collectionLink?action=create",
   );
   assert.equal(clientMetadata.dpop_bound_access_tokens, true);
   assert.equal(normalizeUrl(" https://example.test "), "https://example.test/");
@@ -289,4 +322,45 @@ test("app profile matches its upstream schema and the PDS OAuth metadata request
   );
   assert.throws(() => normalizeUrl("javascript:alert(1)"));
   assert.equal(bookRecord(EARTHSEA).status, WANT);
+});
+
+test("named Semble collection is reused across concurrent saves and membership retries", async (t) => {
+  const fixture = await startFixture();
+  t.after(() => fixture.stop());
+  const { repo, nativeCreate } = fixture;
+  const existing = await nativeCreate({
+    $type: COLLECTION,
+    name: "Tabhoard",
+    accessType: "CLOSED",
+    description: "My original collection",
+  });
+  const target = "https://example.org/retry";
+  await assert.rejects(
+    saveUrlToCollection(
+      {
+        ...repo,
+        create(body) {
+          if (body.collection === COLLECTION_LINK)
+            throw new Error("Permission interrupted");
+          return repo.create(body);
+        },
+      },
+      DID,
+      target,
+    ),
+    /Retry to finish/,
+  );
+  const results = await Promise.all(
+    [target, target, ARTICLE].map((url) => saveUrlToCollection(repo, DID, url)),
+  );
+  assert.ok(
+    results.every(({ collectionUri }) => collectionUri === existing.uri),
+  );
+  assert.equal(results[0].collectionLinkUri, results[1].collectionLinkUri);
+  assert.notEqual(results[0].collectionLinkUri, results[2].collectionLinkUri);
+  assert.equal((await listRecords(repo, CARD)).length, 2);
+  assert.equal((await listRecords(repo, COLLECTION_LINK)).length, 2);
+  const collections = await listRecords(repo, COLLECTION);
+  assert.equal(collections.length, 1);
+  assert.equal(collections[0].cid, existing.cid);
 });

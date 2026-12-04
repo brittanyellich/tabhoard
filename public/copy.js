@@ -6,10 +6,11 @@ document.addEventListener("click", async (event) => {
   if (navigator.clipboard) {
     try {
       await navigator.clipboard.writeText(input.value);
-      const label = button.textContent;
-      button.textContent = "Copied";
+      const text = button.querySelector("span") ?? button;
+      const label = text.textContent;
+      text.textContent = "Copied";
       setTimeout(() => {
-        button.textContent = label;
+        text.textContent = label;
       }, 1200);
     } catch {
       input.focus();

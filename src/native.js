@@ -1,6 +1,8 @@
 import { TID } from "@atproto/common-web";
 
 export const CARD = "network.cosmik.card";
+export const COLLECTION = "network.cosmik.collection";
+export const COLLECTION_LINK = "network.cosmik.collectionLink";
 export const BOOK = "buzz.bookhive.book";
 export const WANT = "buzz.bookhive.defs#wantToRead";
 const URL_CONTENT = CARD + "#urlContent";
@@ -57,7 +59,17 @@ export async function listSaves(repo) {
   return {
     urls: cards.flatMap(({ uri, value }) => {
       const url = cardUrl(value);
-      return url ? [{ uri, url, createdAt: value.createdAt }] : [];
+      const title = value.content?.metadata?.title;
+      return url
+        ? [
+            {
+              uri,
+              url,
+              createdAt: value.createdAt,
+              ...(typeof title === "string" && title.trim() && { title }),
+            },
+          ]
+        : [];
     }),
     books: books.flatMap(({ uri, value }) =>
       value.status === WANT
@@ -121,6 +133,46 @@ export function saveUrl(repo, input) {
     content: { $type: URL_CONTENT, url },
     createdAt: new Date().toISOString(),
   });
+}
+
+export async function saveUrlToCollection(repo, did, input) {
+  const card = await saveUrl(repo, input);
+  const createdAt = new Date().toISOString();
+  try {
+    const collection = await createOnce(
+      repo,
+      COLLECTION,
+      (value) =>
+        typeof value.name === "string" &&
+        value.name.trim().toLowerCase() === "tabhoard",
+      { $type: COLLECTION, name: "Tabhoard", accessType: "CLOSED", createdAt },
+    );
+    const membership = await createOnce(
+      repo,
+      COLLECTION_LINK,
+      (value) =>
+        value.collection?.uri === collection.uri &&
+        value.card?.uri === card.uri,
+      {
+        $type: COLLECTION_LINK,
+        collection: { uri: collection.uri, cid: collection.cid },
+        card: { uri: card.uri, cid: card.cid },
+        addedBy: did,
+        addedAt: createdAt,
+        createdAt,
+      },
+    );
+    return {
+      ...card,
+      collectionUri: collection.uri,
+      collectionLinkUri: membership.uri,
+    };
+  } catch (cause) {
+    throw new Error(
+      "The URL is in your Semble library. Retry to finish adding it to your Tabhoard collection.",
+      { cause },
+    );
+  }
 }
 
 export async function saveBook(repo, search, input) {

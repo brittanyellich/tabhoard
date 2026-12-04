@@ -7,7 +7,7 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { expiringStore, nonce } from "./store.js";
-import { escapeHtml, layout } from "./view.js";
+import { connectPage, connectionStatus } from "./view.js";
 
 export const MCP_SCOPE = "saves";
 const CODE_TTL = 120_000;
@@ -164,37 +164,40 @@ export function installOAuth(app, origin, atproto) {
   app.get("/oauth/connect", (req, res) => {
     const transaction = req.query.transaction;
     if (!browserGrant(req, transaction))
-      return res.status(400).send("Start again from your MCP client.");
-    res.send(
-      layout(
-        "Connect your account",
-        `
-      <h1>Connect your account</h1>
-      <p>Allow your agent to save public links and books to your AT Protocol account and list your saves.</p>
-      <form method="post" action="/oauth/connect">
-        <input name="transaction" type="hidden" value="${escapeHtml(transaction)}">
-        <label>AT Protocol handle or DID <input name="actor" required maxlength="256" autocomplete="username"></label>
-        <button>Continue</button>
-      </form>`,
-      ),
-    );
+      return res.status(400).send(connectionStatus());
+    // Keep the same-origin form's Origin header available for the CSRF check.
+    res.set("Referrer-Policy", "same-origin").send(connectPage(transaction));
   });
 
   app.post(
     "/oauth/connect",
     express.urlencoded({ extended: false, limit: "4kb" }),
     async (req, res) => {
-      const { transaction, actor } = req.body;
+      const { transaction, actor } = req.body ?? {};
       if (
         !browserGrant(req, transaction) ||
         typeof actor !== "string" ||
         actor.length > 256
       ) {
-        return res.status(400).send("Start again from your MCP client.");
+        return res.status(400).send(connectionStatus());
       }
       if (req.get("Origin") !== origin) return res.sendStatus(403);
-      const url = await atproto.authorize(actor.trim(), transaction);
-      res.redirect(303, url.href);
+      const cleaned = actor.trim().replace(/^@/, "");
+      try {
+        const url = await atproto.authorize(cleaned, transaction);
+        res.redirect(303, url.href);
+      } catch {
+        res
+          .status(400)
+          .set("Referrer-Policy", "same-origin")
+          .send(
+            connectPage(
+              transaction,
+              actor,
+              "We couldn’t start sign-in for that Atmosphere account. Check the spelling and try again.",
+            ),
+          );
+      }
     },
   );
 
@@ -204,8 +207,7 @@ export function installOAuth(app, origin, atproto) {
       Boolean(browserGrant(req, transaction)),
     );
     const grant = browserGrant(req, state);
-    if (!grant)
-      return res.status(400).send("Start again from your MCP client.");
+    if (!grant) return res.status(400).send(connectionStatus());
     pending.del(state);
     const code = nonce();
     codes.set(code, { ...grant, did, expires: Date.now() + GRANT_TTL });

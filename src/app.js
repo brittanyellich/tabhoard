@@ -5,9 +5,9 @@ import { getOAuthProtectedResourceMetadataUrl } from "@modelcontextprotocol/sdk/
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { listSaves, saveBook, saveUrl } from "./native.js";
+import { listSaves, saveBook, saveUrlToCollection } from "./native.js";
 import { installOAuth, MCP_SCOPE } from "./oauth.js";
-import { landing, publicPage } from "./view.js";
+import { connectionStatus, landing, lookupError, publicPage } from "./view.js";
 
 export function createApp({ origin, atproto, example }) {
   const app = express();
@@ -15,7 +15,7 @@ export function createApp({ origin, atproto, example }) {
   app.use((_req, res, next) => {
     res.set({
       "Content-Security-Policy":
-        "default-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'",
       "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
     });
@@ -60,7 +60,7 @@ export function createApp({ origin, atproto, example }) {
       "save_url",
       {
         description:
-          "Save a public article, website or movie URL as a Semble card. An existing card is preserved.",
+          "Save a public article, website or movie URL to your Semble Tabhoard collection. An existing card is preserved.",
         inputSchema: { url: z.string().trim().min(1).max(8192) },
         annotations: {
           destructiveHint: false,
@@ -68,7 +68,8 @@ export function createApp({ origin, atproto, example }) {
           openWorldHint: true,
         },
       },
-      async ({ url }) => saveUrl(await atproto.agentRepo(did), url),
+      async ({ url }) =>
+        saveUrlToCollection(await atproto.agentRepo(did), did, url),
     );
     const bookText = z.string().trim().min(1).max(512).optional();
     tool(
@@ -115,19 +116,32 @@ export function createApp({ origin, atproto, example }) {
   app.get("/", (_req, res) => res.send(landing(origin, example)));
   app.get("/lookup", (req, res) => {
     const actor = req.query.actor;
-    if (typeof actor !== "string" || !actor.trim() || actor.length > 256)
-      return res.sendStatus(400);
-    res.redirect(303, "/u/" + encodeURIComponent(actor.trim()));
+    const cleaned = typeof actor === "string" && actor.trim().replace(/^@/, "");
+    if (!cleaned || cleaned.length > 256)
+      return res.status(400).send(lookupError(""));
+    res.redirect(303, "/u/" + encodeURIComponent(cleaned));
   });
   app.get("/u/:actor", async (req, res) => {
     const { actor } = req.params;
-    const account = actor.length <= 256 && (await atproto.publicRepo(actor));
-    if (!account) return res.status(404).send("AT Protocol account not found.");
-    if (actor !== account.did)
-      return res.redirect(302, "/u/" + encodeURIComponent(account.did));
-    res
-      .set("Cache-Control", "no-store")
-      .send(publicPage(origin, account.did, await listSaves(account.repo)));
+    const selected = req.query.view === "books" ? "books" : "links";
+    res.set("Cache-Control", "no-store");
+    try {
+      const account = actor.length <= 256 && (await atproto.publicRepo(actor));
+      if (!account)
+        return res.status(404).send(lookupError(actor.slice(0, 256)));
+      if (actor !== account.did) {
+        const query = selected === "books" ? "?view=books" : "";
+        return res.redirect(
+          302,
+          "/u/" + encodeURIComponent(account.did) + query,
+        );
+      }
+      res.send(
+        publicPage(origin, account, await listSaves(account.repo), selected),
+      );
+    } catch {
+      res.status(502).send(lookupError(actor, true));
+    }
   });
   app.use(
     express.static(fileURLToPath(new URL("../public", import.meta.url)), {
@@ -138,11 +152,7 @@ export function createApp({ origin, atproto, example }) {
     if (res.headersSent) return next(error);
     // OAuth errors can contain response state or credentials. Keep them out of logs and pages.
     if (req.path.startsWith("/oauth/"))
-      return res
-        .status(400)
-        .send(
-          "Could not connect the account. Start again from your MCP client.",
-        );
+      return res.status(400).send(connectionStatus());
     const status =
       error.status >= 400 && error.status < 500 ? error.status : 502;
     res.status(status).send("The request could not be completed. Try again.");

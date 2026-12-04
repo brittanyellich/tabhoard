@@ -9,13 +9,15 @@ import ts from "typescript";
 import {
   BOOK,
   CARD,
+  COLLECTION,
+  COLLECTION_LINK,
   WANT,
   listRecords,
   normalizeUrl,
   saveBook,
-  saveUrl,
+  saveUrlToCollection,
 } from "../src/native.js";
-import { ARTICLE, EARTHSEA, startFixture } from "./fixture.js";
+import { ARTICLE, DID, EARTHSEA, startFixture } from "./fixture.js";
 
 const semble = resolve(
   process.env.SEMBLE_REF || "/private/tmp/savelater-ref-semble",
@@ -83,23 +85,33 @@ test(
     const { validateBookRecord } = await import(
       pathToFileURL(join(bookhive, "src/bsky/lexicon/validators.ts")).href
     );
-    const schema = new Lexicons([
-      JSON.parse(
-        readFileSync(
-          join(semble, "src/modules/atproto/infrastructure/lexicons/card.json"),
+    const schema = new Lexicons(
+      ["card", "strongRef", "collection", "collectionLink"].map((name) =>
+        JSON.parse(
+          readFileSync(
+            join(
+              semble,
+              "src/modules/atproto/infrastructure/lexicons",
+              name + ".json",
+            ),
+          ),
         ),
       ),
-    ]);
+    );
     const fixture = await startFixture();
     t.after(() => fixture.stop());
     const { repo } = fixture;
-    await saveUrl(repo, ARTICLE);
+    await saveUrlToCollection(repo, DID, ARTICLE);
     await saveBook(repo, async () => ({ books: [EARTHSEA] }), {
       hiveId: EARTHSEA.id,
     });
     const [{ value: urlRecord }] = await listRecords(repo, CARD);
     const [{ value: bookRecord }] = await listRecords(repo, BOOK);
     assert.doesNotThrow(() => schema.assertValidRecord(CARD, urlRecord));
+    for (const collection of [COLLECTION, COLLECTION_LINK]) {
+      const [{ value }] = await listRecords(repo, collection);
+      schema.assertValidRecord(collection, value);
+    }
     for (const input of [
       " https://example.org ",
       "https://example.org/",

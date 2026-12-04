@@ -1,5 +1,5 @@
 import { appOrigin } from "../src/config.js";
-import { BOOK, CARD } from "../src/native.js";
+import { BOOK, CARD, COLLECTION, COLLECTION_LINK } from "../src/native.js";
 
 export function appProfile(origin, createdAt = new Date().toISOString()) {
   return {
@@ -16,7 +16,10 @@ export function appProfile(origin, createdAt = new Date().toISOString()) {
       },
     ],
     platforms: ["community.lexicon.app.defs#platformWeb"],
-    lexicons: { produces: [CARD, BOOK], consumes: [CARD, BOOK] },
+    lexicons: {
+      produces: [CARD, BOOK, COLLECTION, COLLECTION_LINK],
+      consumes: [CARD, BOOK, COLLECTION, COLLECTION_LINK],
+    },
     createdAt,
   };
 }
