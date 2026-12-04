@@ -60,7 +60,7 @@ function publicHeader() {
 
 function footer(landingPage = false) {
   return `<footer><div class="${landingPage ? "wide" : "narrow"} bar">
-    <p class="tagline">${landingPage ? '<img src="/brand/mark.png" alt="">' : ""} Hoard happily. Browse freely.</p>
+    <p class="tagline">Hoard happily. Browse freely.</p>
     ${landingPage ? '<nav aria-label="Footer"><a href="https://atproto.com">AT Protocol</a><a href="https://modelcontextprotocol.io">Model Context Protocol</a></nav>' : '<a href="/#connect">Start your own hoard</a>'}
   </div></footer>`;
 }

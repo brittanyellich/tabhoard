@@ -374,13 +374,8 @@ pre {
 footer {
   border-top: 1px solid var(--line);
 }
-.tagline {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
 .tagline img {
-  width: 40px;
+  display: none;
 }
 .public-header {
   border-bottom: 1px solid var(--line);
