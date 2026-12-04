@@ -10,10 +10,26 @@ const writeScopes = [CARD, BOOK, COLLECTION, COLLECTION_LINK].map(
   (collection) => "repo:" + collection + "?action=create",
 );
 const scope = ["atproto", ...writeScopes].join(" ");
+
+export function requireSaveScopes(grantedScope) {
+  const granted = new Set(grantedScope.split(/\s+/));
+  if (!["atproto", ...writeScopes].every((required) => granted.has(required))) {
+    throw new Error(
+      "Approve create access for Tabhoard saves and its Semble collection to connect.",
+    );
+  }
+}
+
 const safeFetch = createSafeFetch({
   allowImplicitRedirect: true,
   timeout: 12000,
   responseMaxSize: 4 * 1024 * 1024,
+});
+
+const oauthFetch = createSafeFetch({
+  allowImplicitRedirect: true,
+  timeout: 12000,
+  responseMaxSize: 64 * 1024,
 });
 
 export async function xrpc(fetcher, method, { params, body } = {}) {
@@ -71,8 +87,15 @@ export function repoClient({ did, publicFetch, writeFetch }) {
   };
 }
 
-export function createAtproto(origin, catalogOrigin = "https://bookhive.buzz") {
-  const resolver = new IdResolver();
+export function createAtproto(
+  origin,
+  {
+    catalogOrigin = "https://bookhive.buzz",
+    key,
+    store = (_name, ttl) => expiringStore(ttl),
+  } = {},
+) {
+  const resolver = new IdResolver({ fetch: oauthFetch });
   const callbackUrl = origin + "/oauth/atproto";
   const local = origin.startsWith("http:");
   const clientMetadata = {
@@ -85,16 +108,23 @@ export function createAtproto(origin, catalogOrigin = "https://bookhive.buzz") {
     application_type: local ? "native" : "web",
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
-    token_endpoint_auth_method: "none",
+    ...(key
+      ? {
+          token_endpoint_auth_method: "private_key_jwt",
+          token_endpoint_auth_signing_alg: "ES256",
+          jwks_uri: origin + "/oauth/jwks.json",
+        }
+      : { token_endpoint_auth_method: "none" }),
     dpop_bound_access_tokens: true,
     scope,
   };
-  const state = expiringStore(10 * 60_000);
-  const sessions = expiringStore(30 * 86400_000);
+  const state = store("pds-state", 10 * 60_000);
+  const sessions = store("pds-sessions", 100 * 86400_000);
   const locks = new Map();
   const oauth = new NodeOAuthClient({
     clientMetadata,
-    fetch: safeFetch,
+    ...(key && { keyset: [key] }),
+    fetch: oauthFetch,
     stateStore: state,
     sessionStore: sessions,
     async requestLock(key, fn) {
@@ -140,16 +170,14 @@ export function createAtproto(origin, catalogOrigin = "https://bookhive.buzz") {
   }
 
   async function confirm(session) {
-    const granted = (await session.getTokenInfo()).scope.split(" ");
-    if (!writeScopes.every((required) => granted.includes(required))) {
-      throw new Error(
-        "Approve create access for Tabhoard saves and its Semble collection to connect.",
-      );
-    }
+    const info = await session.getTokenInfo();
+    requireSaveScopes(info.scope);
+    return info;
   }
 
   return {
     clientMetadata: oauth.clientMetadata,
+    ...(key && { jwks: oauth.jwks }),
     authorize: (actor, state) => {
       if (!isValidDid(actor) && !isValidHandle(actor))
         throw new Error("Enter an AT Protocol handle or DID.");
@@ -162,7 +190,7 @@ export function createAtproto(origin, catalogOrigin = "https://bookhive.buzz") {
     async callback(params, acceptsState) {
       // Validate the browser binding before exchanging the upstream code.
       const saved = await state.get(params.get("state"));
-      if (!saved || !acceptsState(saved.appState))
+      if (!saved || !(await acceptsState(saved.appState)))
         throw new Error("Sign-in expired. Start again.");
       const { session, state: appState } = await oauth.callback(params);
       await confirm(session);
@@ -180,9 +208,8 @@ export function createAtproto(origin, catalogOrigin = "https://bookhive.buzz") {
     },
     async agentRepo(did) {
       const session = await oauth.restore(did);
-      await confirm(session);
       // Use the session's current audience for both the CAS scan and write.
-      const { aud } = await session.getTokenInfo();
+      const { aud } = await confirm(session);
       return repoClient({
         did,
         publicFetch: (path, init) => safeFetch(new URL(path, aud), init),

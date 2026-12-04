@@ -133,10 +133,10 @@ export async function startFixture({ port = 0, seed = false } = {}) {
         approvals.set(code, state);
         return new URL("/oauth/atproto?code=" + code, origin);
       },
-      callback(params, acceptsState) {
+      async callback(params, acceptsState) {
         const code = params.get("code");
         const state = approvals.get(code);
-        if (!state || !acceptsState(state))
+        if (!state || !(await acceptsState(state)))
           throw new Error("Invalid fixture consent.");
         approvals.del(code);
         return { did: DID, state };

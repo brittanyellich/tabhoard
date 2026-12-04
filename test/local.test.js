@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { JoseKey } from "@atproto/jwk-jose";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Lexicons } from "@atproto/lexicon";
-import { createAtproto } from "../src/atproto.js";
+import { createAtproto, requireSaveScopes } from "../src/atproto.js";
 import {
   BOOK,
   CARD,
@@ -28,7 +30,7 @@ import {
   startFixture,
 } from "./fixture.js";
 
-async function connect(fixture) {
+async function connect(fixture, captureTokens) {
   const { origin } = fixture;
   let tokenRequest;
   const client = await connectClient(
@@ -84,7 +86,14 @@ async function connect(fixture) {
         assert.equal(wrongVerifier.status, 400);
         assert.equal((await wrongVerifier.json()).error, "invalid_grant");
       }
-      return fetch(url, options);
+      const response = await fetch(url, options);
+      if (captureTokens && tokenRequest?.[0] === url && response.ok) {
+        captureTokens(
+          await response.clone().json(),
+          new URLSearchParams(options.body).get("client_id"),
+        );
+      }
+      return response;
     },
   );
   assert.ok(tokenRequest);
@@ -363,4 +372,66 @@ test("named Semble collection is reused across concurrent saves and membership r
   const collections = await listRecords(repo, COLLECTION);
   assert.equal(collections.length, 1);
   assert.equal(collections[0].cid, existing.cid);
+});
+
+test("hosted OAuth publishes only the public signing key and requires every scoped grant", async () => {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const key = await JoseKey.fromJWK({
+    ...privateKey.export({ format: "jwk" }),
+    kid: "fixture-key",
+  });
+  const { clientMetadata, jwks } = createAtproto("https://tabhoard.at", {
+    key,
+  });
+  assert.equal(clientMetadata.token_endpoint_auth_method, "private_key_jwt");
+  assert.equal(clientMetadata.jwks_uri, "https://tabhoard.at/oauth/jwks.json");
+  assert.equal(jwks.keys[0].kid, "fixture-key");
+  assert.equal(jwks.keys[0].d, undefined);
+  const scopes = clientMetadata.scope.split(" ");
+  assert.equal(scopes.length, 5);
+  requireSaveScopes(clientMetadata.scope);
+  for (const omitted of scopes) {
+    assert.throws(
+      () =>
+        requireSaveScopes(
+          scopes.filter((scope) => scope !== omitted).join(" "),
+        ),
+      /Approve create access/,
+    );
+  }
+});
+
+test("MCP refresh still works on day 31 and accepts only one concurrent rotation", async (t) => {
+  const fixture = await startFixture();
+  t.after(() => fixture.stop());
+  let tokens;
+  let clientId;
+  const client = await connect(fixture, (result, id) => {
+    tokens = result;
+    clientId = id;
+  });
+  await client.close();
+  assert.equal(tokens.expires_in, 900);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 31 * 86400_000 });
+  try {
+    const rotate = () =>
+      fetch(fixture.origin + "/token", {
+        method: "POST",
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: clientId,
+          refresh_token: tokens.refresh_token,
+        }),
+      });
+    const results = await Promise.all([rotate(), rotate()]);
+    assert.deepEqual(
+      results.map((response) => response.status).sort(),
+      [200, 400],
+    );
+    const rotated = await results.find((response) => response.ok).json();
+    assert.notEqual(rotated.refresh_token, tokens.refresh_token);
+    assert.equal(rotated.scope, "saves");
+  } finally {
+    t.mock.timers.reset();
+  }
 });

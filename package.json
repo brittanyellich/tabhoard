@@ -3,6 +3,7 @@
     "@atproto-labs/fetch-node": "^0.6.0",
     "@atproto/common-web": "^0.5.21",
     "@atproto/identity": "^0.5.29",
+    "@atproto/jwk-jose": "0.2.5",
     "@atproto/oauth-client-node": "^0.5.24",
     "@atproto/syntax": "^0.8.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
