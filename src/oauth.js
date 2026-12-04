@@ -12,16 +12,22 @@ import { connectPage, connectionStatus } from "./view.js";
 export const MCP_SCOPE = "saves";
 const CODE_TTL = 120_000;
 const CONNECT_TTL = 10 * 60_000;
-const ACCESS_TTL = 3600;
-const GRANT_TTL = 30 * 86400_000;
+const ACCESS_TTL = 900;
+const GRANT_TTL = 45 * 86400_000;
+const REGISTRATION_TTL = 90 * 86400_000;
 
-export function installOAuth(app, origin, atproto) {
+export function installOAuth(
+  app,
+  origin,
+  atproto,
+  store = (_name, ttl) => expiringStore(ttl),
+) {
   const resource = new URL("/mcp", origin);
-  const clients = expiringStore(GRANT_TTL);
-  const pending = expiringStore(CONNECT_TTL);
-  const codes = expiringStore(CODE_TTL);
-  const access = expiringStore(ACCESS_TTL * 1000);
-  const refresh = expiringStore(GRANT_TTL);
+  const clients = store("clients", REGISTRATION_TTL);
+  const pending = store("pending", CONNECT_TTL);
+  const codes = store("codes", CODE_TTL);
+  const access = store("access", ACCESS_TTL * 1000);
+  const refresh = store("refresh", GRANT_TTL);
   const secure = resource.protocol === "https:";
 
   function verifyResource(target) {
@@ -34,15 +40,13 @@ export function installOAuth(app, origin, atproto) {
       throw new InvalidGrantError("Unsupported scope.");
   }
 
-  function issue(grant) {
+  async function issue(grant) {
     const accessToken = nonce();
     const refreshToken = nonce();
-    refresh.set(refreshToken, grant);
-    access.set(accessToken, {
-      token: accessToken,
+    await refresh.set(refreshToken, grant);
+    await access.set(accessToken, {
       clientId: grant.clientId,
       scopes: [MCP_SCOPE],
-      resource,
       expiresAt: Math.floor(Date.now() / 1000) + ACCESS_TTL,
       extra: { did: grant.did },
     });
@@ -55,8 +59,8 @@ export function installOAuth(app, origin, atproto) {
     };
   }
 
-  function getGrant(store, token, client) {
-    const grant = store.get(token);
+  async function getGrant(store, token, client) {
+    const grant = await store.get(token);
     if (grant?.clientId !== client.client_id)
       throw new InvalidGrantError("Invalid or expired grant.");
     return grant;
@@ -79,22 +83,32 @@ export function installOAuth(app, origin, atproto) {
               (url.protocol === "http:" && loopback))
           );
         });
-        if (!validRedirects || metadata.token_endpoint_auth_method !== "none") {
+        if (
+          !validRedirects ||
+          !["none", "client_secret_post"].includes(
+            metadata.token_endpoint_auth_method,
+          )
+        ) {
           throw new InvalidClientMetadataError(
-            "Use a public PKCE client with HTTPS or loopback redirect URLs.",
+            "Use PKCE with HTTPS or loopback redirect URLs.",
           );
         }
         const client = { ...metadata, client_id: nonce() };
-        clients.set(client.client_id, client);
+        await clients.set(client.client_id, client);
         return client;
       },
     },
     async authorize(client, params, res) {
       verifyResource(params.resource);
       verifyScopes(params.scopes);
+      await clients.set(client.client_id, client);
       const transaction = nonce();
       const browser = nonce();
-      pending.set(transaction, { clientId: client.client_id, params, browser });
+      await pending.set(transaction, {
+        clientId: client.client_id,
+        params,
+        browser,
+      });
       res.cookie("save_connect", browser, {
         httpOnly: true,
         secure,
@@ -105,7 +119,7 @@ export function installOAuth(app, origin, atproto) {
       res.redirect(303, "/oauth/connect?transaction=" + transaction);
     },
     async challengeForAuthorizationCode(client, code) {
-      return getGrant(codes, code, client).params.codeChallenge;
+      return (await getGrant(codes, code, client)).params.codeChallenge;
     },
     async exchangeAuthorizationCode(
       client,
@@ -115,25 +129,31 @@ export function installOAuth(app, origin, atproto) {
       target,
     ) {
       verifyResource(target);
-      const grant = getGrant(codes, code, client);
+      const grant = await getGrant(codes, code, client);
       if (grant.params.redirectUri !== redirectUri)
         throw new InvalidGrantError("Redirect mismatch.");
-      codes.del(code);
-      return issue(grant);
+      if (!(await codes.take(code)))
+        throw new InvalidGrantError("Code already used.");
+      return issue({
+        did: grant.did,
+        clientId: grant.clientId,
+        expires: Date.now() + GRANT_TTL,
+      });
     },
     async exchangeRefreshToken(client, token, scopes, target) {
       verifyResource(target);
       verifyScopes(scopes);
-      const grant = getGrant(refresh, token, client);
+      const grant = await getGrant(refresh, token, client);
       if (grant.expires <= Date.now())
         throw new InvalidGrantError("Connection expired.");
-      refresh.del(token);
+      if (!(await refresh.take(token)))
+        throw new InvalidGrantError("Refresh token already used.");
       return issue(grant);
     },
     async verifyAccessToken(token) {
-      const grant = access.get(token);
+      const grant = await access.get(token);
       if (!grant) throw new InvalidTokenError("Invalid or expired MCP token.");
-      return grant;
+      return { ...grant, token, resource };
     },
   };
 
@@ -153,17 +173,19 @@ export function installOAuth(app, origin, atproto) {
     next();
   });
 
-  function browserGrant(req, transaction) {
+  async function browserGrant(req, transaction) {
+    if (typeof transaction !== "string" || !/^[\w-]{43}$/.test(transaction))
+      return;
     const browser = req.headers.cookie?.match(
       /(?:^|;\s*)save_connect=([\w-]+)/,
     )?.[1];
-    const grant = pending.get(transaction);
+    const grant = await pending.get(transaction);
     return grant && browser === grant.browser ? grant : undefined;
   }
 
-  app.get("/oauth/connect", (req, res) => {
+  app.get("/oauth/connect", async (req, res) => {
     const transaction = req.query.transaction;
-    if (!browserGrant(req, transaction))
+    if (!(await browserGrant(req, transaction)))
       return res.status(400).send(connectionStatus());
     // Keep the same-origin form's Origin header available for the CSRF check.
     res.set("Referrer-Policy", "same-origin").send(connectPage(transaction));
@@ -175,7 +197,7 @@ export function installOAuth(app, origin, atproto) {
     async (req, res) => {
       const { transaction, actor } = req.body ?? {};
       if (
-        !browserGrant(req, transaction) ||
+        !(await browserGrant(req, transaction)) ||
         typeof actor !== "string" ||
         actor.length > 256
       ) {
@@ -203,14 +225,15 @@ export function installOAuth(app, origin, atproto) {
 
   app.get("/oauth/atproto", async (req, res) => {
     const params = new URL(req.originalUrl, origin).searchParams;
-    const { did, state } = await atproto.callback(params, (transaction) =>
-      Boolean(browserGrant(req, transaction)),
+    const { did, state } = await atproto.callback(params, async (transaction) =>
+      Boolean(await browserGrant(req, transaction)),
     );
-    const grant = browserGrant(req, state);
+    const grant = await browserGrant(req, state);
     if (!grant) return res.status(400).send(connectionStatus());
-    pending.del(state);
+    if (!(await pending.take(state)))
+      return res.status(400).send(connectionStatus());
     const code = nonce();
-    codes.set(code, { ...grant, did, expires: Date.now() + GRANT_TTL });
+    await codes.set(code, { ...grant, did });
     const redirect = new URL(grant.params.redirectUri);
     redirect.searchParams.set("code", code);
     if (grant.params.state !== undefined)
@@ -224,6 +247,8 @@ export function installOAuth(app, origin, atproto) {
     res.redirect(303, redirect.href);
   });
 
+  if (atproto.jwks)
+    app.get("/oauth/jwks.json", (_req, res) => res.json(atproto.jwks));
   app.get("/oauth-client-metadata.json", (_req, res) =>
     res.json(atproto.clientMetadata),
   );

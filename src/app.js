@@ -9,9 +9,10 @@ import { listSaves, saveBook, saveUrlToCollection } from "./native.js";
 import { installOAuth, MCP_SCOPE } from "./oauth.js";
 import { connectionStatus, landing, lookupError, publicPage } from "./view.js";
 
-export function createApp({ origin, atproto, example }) {
+export function createApp({ origin, atproto, example, store, proxy = false }) {
   const app = express();
   app.disable("x-powered-by");
+  if (proxy) app.set("trust proxy", 1);
   app.use((_req, res, next) => {
     res.set({
       "Content-Security-Policy":
@@ -21,7 +22,7 @@ export function createApp({ origin, atproto, example }) {
     });
     next();
   });
-  const { provider, resource } = installOAuth(app, origin, atproto);
+  const { provider, resource } = installOAuth(app, origin, atproto, store);
   app.use(
     "/mcp",
     (req, res, next) => {
@@ -113,6 +114,7 @@ export function createApp({ origin, atproto, example }) {
   });
   app.all("/mcp", (_req, res) => res.set("Allow", "POST").sendStatus(405));
 
+  app.get("/health", (_req, res) => res.sendStatus(204));
   app.get("/", (_req, res) => res.send(landing(origin, example)));
   app.get("/lookup", (req, res) => {
     const actor = req.query.actor;

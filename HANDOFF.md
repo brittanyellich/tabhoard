@@ -64,6 +64,14 @@ The local suite checks MCP discovery, PKCE, single-use codes, account binding, b
 - Semble matches a curator’s URL using trim and bare-root slash handling. Tabhoard keeps path, query and fragment identity and accepts web URLs. Metadata fetching and Semble collections are outside this reference flow.
 - BookHive indexes a book by its catalog ID. Titles and authors help select a catalog record, and a confirmed ID resolves edition ambiguity. The public page filters the native status on every read.
 - Commit CAS protects a save against records written before it commits. Another client can still create a duplicate after that commit if its own flow bypasses the native match check. The PDS must honor `swapCommit`.
-- The app runs as a single process with in-memory OAuth registrations, pending flows and tokens. A restart requires reconnection. The verified MCP client is the SDK reference CLI with public-client registration.
+- The local demo keeps OAuth state in memory and requires reconnection after restart. The hosted configuration uses Durable Objects. The verified MCP client is the SDK reference CLI with public-client registration.
 - A card may be saved before its collection membership succeeds. A retry reuses the card and collection and fills in missing membership. The Semble link ingester resolves both referenced records, so verify live indexing of a first save.
 - Live acceptance is pending Brittany’s approval. Confirm the federated PDS OAuth consent and scoped DPoP write, real catalog resolution, both upstream AppViews’ indexing, a separate writer’s saves, and a signed-out read through the final host. Publish the app-profile draft only after approval.
+
+## Cloudflare release
+
+A Worker starts the Node app in a single Cloudflare Container. The container keeps OAuth registrations, transactions, one-use codes, access and refresh grants, and PDS sessions in a private SQLite-backed Durable Object. MCP access tokens last 15 minutes and refresh tokens rotate within a 45-day grant. The ATPROTO_SIGNING_JWK Worker secret enables confidential PDS OAuth using private_key_jwt and DPoP. The JWKS endpoint publishes the public key. A PDS issuer can impose a shorter lifetime or revoke consent. Readers can browse public hoards signed out.
+
+Deploy with Wrangler and Docker, using wrangler.jsonc and the repository Dockerfile. Supply ATPROTO_SIGNING_JWK as a stable Worker secret and set APP_ORIGIN to the origin clients will use. An origin change changes both the MCP OAuth issuer and the AT Protocol client identity, so connections made at a temporary hostname must be authorized again at the canonical domain.
+
+For tabhoard.at, inventory the existing Marque records, set up the Cloudflare zone, and coordinate the DNSSEC transition with the nameserver change. Attach the Worker custom domain after Cloudflare shows the zone as active.
