@@ -2,6 +2,10 @@
 
 Ask an agent to save an article, a movie URL, or a book. Share a public page that combines your Semble URL cards and the books on your BookHive Want to Read shelf. A save expresses interest. Your first link save creates or reuses a Semble collection called **Tabhoard**. Tabhoard adds each subsequent link save to that collection. Book saves use BookHive’s built-in Want to Read shelf.
 
+## Use Tabhoard
+
+Open [tabhoard.at](https://tabhoard.at/) to browse public saves or connect an agent. In an MCP client that supports remote HTTP and OAuth, add `https://tabhoard.at/mcp` and complete consent. Ask it to list your saves with `list_saves`. To try a write, choose a link you want to save publicly and ask the agent to save it. Open the public hoard URL from the result.
+
 ## Local demo
 
 Requires Node.js 22.22.3+, 24.11.1+, or 25.1.0+. The disposable PDS uses a native SQLite dependency.
