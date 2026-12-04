@@ -75,3 +75,13 @@ A Worker starts the Node app in a single Cloudflare Container. The container kee
 Deploy with Wrangler and Docker, using wrangler.jsonc and the repository Dockerfile. Supply ATPROTO_SIGNING_JWK as a stable Worker secret and set APP_ORIGIN to the origin clients will use. An origin change changes both the MCP OAuth issuer and the AT Protocol client identity, so connections made at a temporary hostname must be authorized again at the canonical domain.
 
 For tabhoard.at, inventory the existing Marque records, set up the Cloudflare zone, and coordinate the DNSSEC transition with the nameserver change. Attach the Worker custom domain after Cloudflare shows the zone as active.
+
+### GitHub Actions
+
+The deploy workflow validates pull requests and deploys pushes to main. The same Worker serves the landing page, public hoards, and MCP. In GitHub **Settings → Secrets and variables → Actions**, configure:
+
+- Secret `CLOUDFLARE_API_TOKEN` with an account-scoped deploy token that can edit Workers Scripts and Workers Containers. Use Account Settings Read if required for account discovery. Configure the custom domain in Cloudflare's dashboard so CI does not need DNS administration.
+- Variable `CLOUDFLARE_ACCOUNT_ID` for the account that owns the existing Worker.
+- Variable `TABHOARD_APP_ORIGIN` set to the current public HTTPS origin without a trailing slash. Keep the temporary workers.dev origin until the custom domain is attached and ready to serve. Update this variable at cutover so future merges preserve the canonical OAuth issuer.
+
+The existing `ATPROTO_SIGNING_JWK` stays in Cloudflare. Deployments reuse it. The workflow checks the serving container, landing page, and MCP discovery after each deploy.
