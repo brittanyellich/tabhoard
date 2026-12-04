@@ -1,0 +1,183 @@
+import { createSafeFetch } from "@atproto-labs/fetch-node";
+import { getHandle, getPdsEndpoint } from "@atproto/common-web";
+import { IdResolver } from "@atproto/identity";
+import { NodeOAuthClient } from "@atproto/oauth-client-node";
+import { isValidDid, isValidHandle } from "@atproto/syntax";
+import { BOOK, CARD } from "./native.js";
+import { expiringStore } from "./store.js";
+
+const writeScopes = [CARD, BOOK].map(
+  (collection) => "repo:" + collection + "?action=create",
+);
+const scope = ["atproto", ...writeScopes].join(" ");
+const safeFetch = createSafeFetch({
+  allowImplicitRedirect: true,
+  timeout: 12000,
+  responseMaxSize: 4 * 1024 * 1024,
+});
+
+export async function xrpc(fetcher, method, { params, body } = {}) {
+  const query = new URLSearchParams(
+    Object.entries(params ?? {}).filter(([, value]) => value != null),
+  );
+  let response;
+  try {
+    response = await fetcher(
+      "/xrpc/" + method + (query.size ? "?" + query : ""),
+      {
+        redirect: "error",
+        signal: AbortSignal.timeout(15000),
+        ...(body && {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      },
+    );
+  } catch (cause) {
+    throw Object.assign(
+      new Error("Could not reach the upstream service.", { cause }),
+      { retryable: true },
+    );
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) {
+    throw Object.assign(
+      new Error("Upstream request failed (" + response.status + ")."),
+      {
+        code: data?.error,
+        retryable: response.status >= 500 || response.ok,
+      },
+    );
+  }
+  return data;
+}
+
+export function repoClient({ did, publicFetch, writeFetch }) {
+  return {
+    read: (method, params) =>
+      xrpc(publicFetch, method, {
+        params: {
+          ...params,
+          ...(method === "com.atproto.sync.getLatestCommit"
+            ? { did }
+            : { repo: did }),
+        },
+      }),
+    create: (record) =>
+      xrpc(writeFetch, "com.atproto.repo.createRecord", {
+        body: { ...record, repo: did },
+      }),
+  };
+}
+
+export function createAtproto(origin, catalogOrigin = "https://bookhive.buzz") {
+  const resolver = new IdResolver();
+  const callbackUrl = origin + "/oauth/atproto";
+  const local = origin.startsWith("http:");
+  const clientMetadata = {
+    client_id: local
+      ? "http://localhost?" +
+        new URLSearchParams({ redirect_uri: callbackUrl, scope })
+      : origin + "/oauth-client-metadata.json",
+    ...(local ? {} : { client_name: "Tabhoard", client_uri: origin }),
+    redirect_uris: [callbackUrl],
+    application_type: local ? "native" : "web",
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    token_endpoint_auth_method: "none",
+    dpop_bound_access_tokens: true,
+    scope,
+  };
+  const state = expiringStore(10 * 60_000);
+  const sessions = expiringStore(30 * 86400_000);
+  const locks = new Map();
+  const oauth = new NodeOAuthClient({
+    clientMetadata,
+    fetch: safeFetch,
+    stateStore: state,
+    sessionStore: sessions,
+    async requestLock(key, fn) {
+      const next = (locks.get(key) ?? Promise.resolve())
+        .catch(() => {})
+        .then(fn);
+      locks.set(key, next);
+      try {
+        return await next;
+      } finally {
+        if (locks.get(key) === next) locks.delete(key);
+      }
+    },
+  });
+
+  async function identity(actor) {
+    const handle = actor.toLowerCase();
+    const byDid = isValidDid(actor);
+    const did = byDid
+      ? actor
+      : isValidHandle(handle)
+        ? await resolver.handle.resolve(handle)
+        : null;
+    if (!did) return;
+    const doc = await resolver.did.resolve(did);
+    if (!doc || (!byDid && getHandle(doc) !== handle)) return;
+    const pds = getPdsEndpoint(doc);
+    if (!pds) return;
+    return {
+      did,
+      publicFetch: (path, init) => safeFetch(new URL(path, pds), init),
+    };
+  }
+
+  async function confirm(session) {
+    const granted = (await session.getTokenInfo()).scope.split(" ");
+    if (!writeScopes.every((required) => granted.includes(required))) {
+      throw new Error(
+        "Approve create access to both save collections to connect.",
+      );
+    }
+  }
+
+  return {
+    clientMetadata: oauth.clientMetadata,
+    authorize: (actor, state) => {
+      if (!isValidDid(actor) && !isValidHandle(actor))
+        throw new Error("Enter an AT Protocol handle or DID.");
+      return oauth.authorize(actor, {
+        scope,
+        state,
+        signal: AbortSignal.timeout(15000),
+      });
+    },
+    async callback(params, acceptsState) {
+      // Validate the browser binding before exchanging the upstream code.
+      const saved = await state.get(params.get("state"));
+      if (!saved || !acceptsState(saved.appState))
+        throw new Error("Sign-in expired. Start again.");
+      const { session, state: appState } = await oauth.callback(params);
+      await confirm(session);
+      return { did: session.did, state: appState };
+    },
+    async publicRepo(actor) {
+      const account = await identity(actor);
+      return account && { did: account.did, repo: repoClient(account) };
+    },
+    async agentRepo(did) {
+      const session = await oauth.restore(did);
+      await confirm(session);
+      // Use the session's current audience for both the CAS scan and write.
+      const { aud } = await session.getTokenInfo();
+      return repoClient({
+        did,
+        publicFetch: (path, init) => safeFetch(new URL(path, aud), init),
+        writeFetch: session.fetchHandler.bind(session),
+      });
+    },
+    search: (params) =>
+      xrpc(
+        (path, init) => safeFetch(new URL(path, catalogOrigin), init),
+        "buzz.bookhive.searchBooks",
+        { params },
+      ),
+  };
+}

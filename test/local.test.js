@@ -1,0 +1,292 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { Lexicons } from "@atproto/lexicon";
+import { createAtproto } from "../src/atproto.js";
+import {
+  BOOK,
+  CARD,
+  WANT,
+  listRecords,
+  normalizeUrl,
+  saveUrl,
+} from "../src/native.js";
+import { connectClient } from "../scripts/client.js";
+import { appProfile } from "../scripts/profile.js";
+import {
+  ARTICLE,
+  DID,
+  EARTHSEA,
+  EXTERNAL,
+  HANDLE,
+  REVIEWED,
+  bookRecord,
+  cardRecord,
+  startFixture,
+} from "./fixture.js";
+
+async function connect(fixture) {
+  const { origin } = fixture;
+  let tokenRequest;
+  const client = await connectClient(
+    origin + "/mcp",
+    "http://127.0.0.1:32123/callback",
+    async (authUrl) => {
+      const auth = await fetch(authUrl, { redirect: "manual" });
+      assert.equal(auth.status, 303);
+      const cookie = auth.headers.get("set-cookie").split(";")[0];
+      const connectUrl = new URL(auth.headers.get("location"), authUrl);
+      const rejected = await fetch(connectUrl);
+      assert.equal(rejected.status, 400);
+      const consent = await fetch(connectUrl, { headers: { Cookie: cookie } });
+      assert.match(await consent.text(), /save public links and books/);
+      const form = await fetch(connectUrl.origin + "/oauth/connect", {
+        method: "POST",
+        redirect: "manual",
+        headers: { Cookie: cookie, Origin: origin },
+        body: new URLSearchParams({
+          transaction: connectUrl.searchParams.get("transaction"),
+          actor: HANDLE,
+        }),
+      });
+      assert.equal(form.status, 303);
+      const callbackUrl = form.headers.get("location");
+      assert.equal(
+        (await fetch(callbackUrl, { redirect: "manual" })).status,
+        400,
+      );
+      const response = await fetch(callbackUrl, {
+        redirect: "manual",
+        headers: { Cookie: cookie },
+      });
+      assert.equal(response.status, 303);
+      return response.headers.get("location");
+    },
+    async (url, options) => {
+      if (new URL(url).pathname === "/token" && options?.method === "POST") {
+        tokenRequest = [url, options];
+        const modified = new URLSearchParams(options.body);
+        modified.set("code_verifier", "A".repeat(43));
+        const wrongVerifier = await fetch(url, { ...options, body: modified });
+        assert.equal(wrongVerifier.status, 400);
+        assert.equal((await wrongVerifier.json()).error, "invalid_grant");
+      }
+      return fetch(url, options);
+    },
+  );
+  assert.ok(tokenRequest);
+  assert.equal(
+    (await fetch(...tokenRequest)).status,
+    400,
+    "authorization code is single-use",
+  );
+  return client;
+}
+
+test("SDK MCP OAuth, native PDS records, retries, existing CID and signed-out combined page", async (t) => {
+  const fixture = await startFixture();
+  t.after(() => fixture.stop());
+  const { origin, nativeCreate, repo } = fixture;
+  const unauthorized = await fetch(origin + "/mcp");
+  assert.equal(unauthorized.status, 401);
+  assert.match(
+    unauthorized.headers.get("www-authenticate"),
+    /oauth-protected-resource\/mcp/,
+  );
+  assert.equal(
+    (
+      await fetch(origin + "/mcp", {
+        headers: { Authorization: "Bearer wrong" },
+      })
+    ).status,
+    401,
+  );
+  const discovery = await (
+    await fetch(origin + "/.well-known/oauth-protected-resource/mcp")
+  ).json();
+  assert.equal(discovery.resource, origin + "/mcp");
+  assert.deepEqual(discovery.scopes_supported, ["saves"]);
+
+  const reviewedRecord = bookRecord(REVIEWED, {
+    status: "buzz.bookhive.defs#finished",
+    review: "Worth revisiting.",
+    stars: 9,
+    bookProgress: { kind: "page", current: 244 },
+    finishedAt: new Date().toISOString(),
+  });
+  const reviewed = await nativeCreate(reviewedRecord);
+  const existingLink = await nativeCreate(cardRecord("https://example.net"));
+  const client = await connect(fixture);
+  t.after(() => client.close());
+  assert.deepEqual(
+    (await client.listTools()).tools.map((item) => item.name),
+    ["save_url", "save_book", "list_saves"],
+  );
+  const call = async (name, args = {}) => {
+    const result = await client.callTool({ name, arguments: args });
+    assert.equal(result.isError, undefined, JSON.stringify(result));
+    return result.structuredContent;
+  };
+
+  const article = await call("save_url", { url: ARTICLE });
+  assert.equal(article.outcome, "created");
+  const retry = await call("save_url", { url: ARTICLE });
+  assert.equal(retry.outcome, "already_exists");
+  assert.equal(retry.cid, article.cid);
+  assert.equal(
+    (await call("save_url", { url: " https://example.net/ " })).cid,
+    existingLink.cid,
+  );
+
+  const matches = await call("save_book", { title: EARTHSEA.title });
+  assert.equal(matches.outcome, "clarify");
+  assert.equal(matches.choices.length, 2);
+  assert.equal((await listRecords(repo, BOOK)).length, 1);
+  const book = await call("save_book", {
+    title: EARTHSEA.title,
+    author: EARTHSEA.authors,
+  });
+  assert.equal(book.outcome, "created");
+  assert.equal(
+    (await call("save_book", { hiveId: EARTHSEA.id })).cid,
+    book.cid,
+  );
+  const existing = await call("save_book", { hiveId: REVIEWED.id });
+  assert.equal(existing.outcome, "already_exists");
+  assert.equal(existing.status, reviewedRecord.status);
+  assert.equal(existing.cid, reviewed.cid);
+  const previous = (await listRecords(repo, BOOK)).find(
+    ({ uri }) => uri === reviewed.uri,
+  );
+  assert.equal(previous.cid, reviewed.cid);
+  assert.deepEqual(previous.value, reviewedRecord);
+
+  const afterConnectLink = "https://example.net/movie?name=arrival";
+  await nativeCreate(cardRecord(afterConnectLink));
+  await nativeCreate(bookRecord(EXTERNAL));
+  const listing = await call("list_saves");
+  assert.ok(listing.urls.some(({ url }) => url === afterConnectLink));
+  assert.ok(listing.books.some(({ hiveId }) => hiveId === EXTERNAL.id));
+  assert.ok(!listing.books.some(({ hiveId }) => hiveId === REVIEWED.id));
+  const page = await fetch(origin + "/u/" + HANDLE);
+  assert.equal(page.url, listing.publicUrl);
+  const html = await page.text();
+  for (const text of [
+    ARTICLE,
+    EARTHSEA.title,
+    EXTERNAL.title,
+    afterConnectLink,
+  ]) {
+    assert.ok(html.includes(text), text);
+  }
+  assert.doesNotMatch(html, /Tehanu|Worth revisiting/);
+  assert.match(await (await fetch(origin)).text(), /Tabhoard.*\/mcp/s);
+});
+
+test("repository CAS prevents races and resolves a lost response using the committed CID", async (t) => {
+  const fixture = await startFixture();
+  t.after(() => fixture.stop());
+  const { repo, nativeCreate } = fixture;
+  const pair = await Promise.all([
+    saveUrl(repo, ARTICLE),
+    saveUrl(repo, ARTICLE),
+  ]);
+  assert.deepEqual(pair.map(({ outcome }) => outcome).sort(), [
+    "already_exists",
+    "created",
+  ]);
+  assert.equal(pair[0].cid, pair[1].cid);
+
+  let external;
+  const competingUrl = "https://example.org/external-race";
+  const raced = await saveUrl(
+    {
+      ...repo,
+      async create(body) {
+        external ??= await nativeCreate(cardRecord(competingUrl));
+        return repo.create(body);
+      },
+    },
+    competingUrl,
+  );
+  assert.equal(raced.outcome, "already_exists");
+  assert.equal(raced.cid, external.cid);
+
+  let committed;
+  const uncertain = await saveUrl(
+    {
+      ...repo,
+      async create(body) {
+        committed = await repo.create(body);
+        throw Object.assign(new Error("Transport lost after commit"), {
+          retryable: true,
+        });
+      },
+    },
+    "https://example.org/lost",
+  );
+  assert.equal(uncertain.cid, committed.cid);
+  assert.equal((await listRecords(repo, CARD)).length, 3);
+});
+
+test("every page is read before a create", async () => {
+  for (const collection of [CARD, BOOK]) {
+    const calls = [];
+    const url = "https://example.org/";
+    const record = collection === CARD ? cardRecord(url) : bookRecord(EARTHSEA);
+    const repo = {
+      async read(method, { cursor } = {}) {
+        if (method.endsWith("getLatestCommit")) return { cid: "commit" };
+        calls.push(cursor);
+        return cursor
+          ? { records: [{ uri: "existing", cid: "unchanged", value: record }] }
+          : { records: [], cursor: "next" };
+      },
+      create() {
+        assert.fail("Existing record must never be overwritten.");
+      },
+    };
+    const result =
+      collection === CARD
+        ? await saveUrl(repo, url)
+        : await (
+            await import("../src/native.js")
+          ).saveBook(repo, async () => ({ books: [EARTHSEA] }), {
+            hiveId: EARTHSEA.id,
+          });
+    assert.equal(result.cid, "unchanged");
+    assert.deepEqual(calls, [undefined, "next"]);
+  }
+});
+
+test("app profile matches its upstream schema and the PDS OAuth metadata requests create-only access", () => {
+  const load = (name) =>
+    JSON.parse(
+      readFileSync(new URL("./schema/" + name + ".json", import.meta.url)),
+    );
+  const schema = "community.lexicon.app.profile";
+  const lexicons = new Lexicons([
+    load("community.lexicon.app.defs"),
+    load(schema),
+  ]);
+  const profile = appProfile("https://tabhoard.at");
+  assert.equal(profile.links[0].uri, "https://tabhoard.at/");
+  assert.doesNotThrow(() => lexicons.assertValidRecord(schema, profile));
+  const { clientMetadata } = createAtproto("https://tabhoard.at");
+  assert.equal(
+    clientMetadata.client_id,
+    "https://tabhoard.at/oauth-client-metadata.json",
+  );
+  assert.equal(
+    clientMetadata.scope,
+    "atproto repo:network.cosmik.card?action=create repo:buzz.bookhive.book?action=create",
+  );
+  assert.equal(clientMetadata.dpop_bound_access_tokens, true);
+  assert.equal(normalizeUrl(" https://example.test "), "https://example.test/");
+  assert.equal(
+    normalizeUrl("https://example.test?x=1"),
+    "https://example.test?x=1",
+  );
+  assert.throws(() => normalizeUrl("javascript:alert(1)"));
+  assert.equal(bookRecord(EARTHSEA).status, WANT);
+});
