@@ -32,7 +32,7 @@ const oauthFetch = createSafeFetch({
   responseMaxSize: 64 * 1024,
 });
 
-export async function xrpc(fetcher, method, { params, body } = {}) {
+export async function xrpc(fetcher, method, { params, body, signal } = {}) {
   const query = new URLSearchParams(
     Object.entries(params ?? {}).filter(([, value]) => value != null),
   );
@@ -42,7 +42,9 @@ export async function xrpc(fetcher, method, { params, body } = {}) {
       "/xrpc/" + method + (query.size ? "?" + query : ""),
       {
         redirect: "error",
-        signal: AbortSignal.timeout(15000),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
+          : AbortSignal.timeout(15000),
         ...(body && {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -99,8 +101,9 @@ async function blueskyProfile(did) {
 
 export function repoClient({ did, publicFetch, writeFetch }) {
   return {
-    read: (method, params) =>
+    read: (method, params, signal) =>
       xrpc(publicFetch, method, {
+        signal,
         params: {
           ...params,
           ...(method === "com.atproto.sync.getLatestCommit"

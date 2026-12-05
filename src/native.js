@@ -6,15 +6,13 @@ export const COLLECTION_LINK = "network.cosmik.collectionLink";
 export const BOOK = "buzz.bookhive.book";
 export const WANT = "buzz.bookhive.defs#wantToRead";
 const URL_CONTENT = CARD + "#urlContent";
+const MAX_REPO_PAGES = 100;
+const MAX_REPO_RECORD_BYTES = 16 * 1024 * 1024;
 
 export function normalizeUrl(input) {
   const text = input.trim();
   const url = new URL(text);
-  if (
-    !["http:", "https:"].includes(url.protocol) ||
-    url.username ||
-    url.password
-  ) {
+  if (!/^https?:\/\/[^/\\?#]/i.test(text) || url.username || url.password) {
     throw new Error("Enter an HTTP or HTTPS URL without credentials.");
   }
   if (url.pathname === "/" && !url.search && !url.hash && !text.endsWith("/")) {
@@ -35,20 +33,33 @@ function cardUrl(value) {
 export async function listRecords(repo, collection) {
   const records = [];
   const cursors = new Set();
+  const signal = AbortSignal.timeout(20_000);
+  let bytes = 0;
   let cursor;
   do {
-    const page = await repo.read("com.atproto.repo.listRecords", {
-      collection,
-      limit: 100,
-      cursor,
-    });
+    signal.throwIfAborted();
+    const page = await repo.read(
+      "com.atproto.repo.listRecords",
+      { collection, limit: 100, cursor },
+      signal,
+    );
+    if (
+      !Array.isArray(page.records) ||
+      page.records.length > 100 ||
+      (page.cursor != null && typeof page.cursor !== "string")
+    )
+      throw new Error("The PDS returned an invalid record page.");
+    bytes += Buffer.byteLength(JSON.stringify(page.records));
+    if (bytes > MAX_REPO_RECORD_BYTES)
+      throw new Error("This collection exceeds Tabhoard’s scan limit.");
     records.push(...page.records);
     cursor = page.cursor;
+    if (!cursor) return records;
     if (cursors.has(cursor))
       throw new Error("The PDS repeated a pagination cursor.");
     cursors.add(cursor);
-  } while (cursor);
-  return records;
+  } while (cursors.size < MAX_REPO_PAGES);
+  throw new Error("This collection exceeds Tabhoard’s scan limit.");
 }
 
 export async function listSaves(repo) {

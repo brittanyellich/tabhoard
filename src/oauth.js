@@ -41,19 +41,24 @@ export function installOAuth(
   }
 
   async function issue(grant) {
+    const expiresIn = Math.min(
+      ACCESS_TTL,
+      Math.floor((grant.expires - Date.now()) / 1000),
+    );
+    if (expiresIn <= 0) throw new InvalidGrantError("Connection expired.");
     const accessToken = nonce();
     const refreshToken = nonce();
     await refresh.set(refreshToken, grant);
     await access.set(accessToken, {
       clientId: grant.clientId,
       scopes: [MCP_SCOPE],
-      expiresAt: Math.floor(Date.now() / 1000) + ACCESS_TTL,
+      expiresAt: Math.floor(Date.now() / 1000) + expiresIn,
       extra: { did: grant.did },
     });
     return {
       token_type: "Bearer",
       access_token: accessToken,
-      expires_in: ACCESS_TTL,
+      expires_in: expiresIn,
       refresh_token: refreshToken,
       scope: MCP_SCOPE,
     };

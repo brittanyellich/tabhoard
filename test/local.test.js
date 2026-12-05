@@ -319,6 +319,21 @@ test("every page is read before a create", async () => {
   }
 });
 
+test("a PDS with endlessly changing cursors cannot keep a save running or trigger a create", async () => {
+  let pages = 0;
+  const repo = {
+    async read(method) {
+      if (method.endsWith("getLatestCommit")) return { cid: "commit" };
+      return { records: [], cursor: String(++pages) };
+    },
+    create() {
+      assert.fail("A partial scan must never permit a write.");
+    },
+  };
+  await assert.rejects(saveUrl(repo, "https://example.org/"), /scan limit/);
+  assert.equal(pages, 100);
+});
+
 test("app profile matches its upstream schema and the PDS OAuth metadata requests create-only access", () => {
   const load = (name) =>
     JSON.parse(
@@ -348,6 +363,7 @@ test("app profile matches its upstream schema and the PDS OAuth metadata request
     "https://example.test?x=1",
   );
   assert.throws(() => normalizeUrl("javascript:alert(1)"));
+  assert.throws(() => normalizeUrl("https:example.test"));
   assert.equal(bookRecord(EARTHSEA).status, WANT);
 });
 
@@ -430,7 +446,8 @@ test("MCP refresh still works on day 31 and accepts only one concurrent rotation
   });
   await client.close();
   assert.equal(tokens.expires_in, 900);
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 31 * 86400_000 });
+  const connectedAt = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: connectedAt + 31 * 86400_000 });
   try {
     const rotate = () =>
       fetch(fixture.origin + "/token", {
@@ -449,6 +466,14 @@ test("MCP refresh still works on day 31 and accepts only one concurrent rotation
     const rotated = await results.find((response) => response.ok).json();
     assert.notEqual(rotated.refresh_token, tokens.refresh_token);
     assert.equal(rotated.scope, "saves");
+    tokens = rotated;
+    t.mock.timers.setTime(connectedAt + 45 * 86400_000 - 60_000);
+    const last = await rotate();
+    assert.equal(last.status, 200);
+    tokens = await last.json();
+    assert.ok(tokens.expires_in > 0 && tokens.expires_in <= 60);
+    t.mock.timers.setTime(connectedAt + 45 * 86400_000);
+    assert.equal((await rotate()).status, 400);
   } finally {
     t.mock.timers.reset();
   }
