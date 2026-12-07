@@ -70,7 +70,7 @@ export async function listSaves(repo) {
   return {
     urls: cards.flatMap(({ uri, value }) => {
       const url = cardUrl(value);
-      const title = value.content?.metadata?.title;
+      const { title, description } = value.content?.metadata ?? {};
       return url
         ? [
             {
@@ -78,6 +78,10 @@ export async function listSaves(repo) {
               url,
               createdAt: value.createdAt,
               ...(typeof title === "string" && title.trim() && { title }),
+              ...(typeof description === "string" &&
+                description.trim() && {
+                  description: description.trim().slice(0, 500),
+                }),
             },
           ]
         : [];
