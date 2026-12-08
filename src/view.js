@@ -26,7 +26,7 @@ function logo(home = "/") {
   return `<a class="logo" href="${escapeHtml(home)}" aria-label="Tabhoard home"><img src="/brand/logo.png" alt="tabhoard.at"></a>`;
 }
 
-function layout(title, body, canonical) {
+function layout(title, body, canonical, pageClass) {
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -37,7 +37,7 @@ ${[16, 32, 48, 192, 512].map((size) => `<link rel="icon" type="image/png" sizes=
 <link rel="apple-touch-icon" sizes="180x180" href="/favicon-180.png">
 <link rel="stylesheet" href="/style.css">
 <script src="/copy.js" defer></script>
-</head><body>${body}</body></html>`;
+</head><body${pageClass ? ` class="${pageClass}"` : ""}>${body}</body></html>`;
 }
 
 function lookup(id, { compact = false, value = "" } = {}) {
@@ -54,10 +54,11 @@ function lookup(id, { compact = false, value = "" } = {}) {
   </form>`;
 }
 
-function publicHeader() {
+function publicHeader(hoard = false) {
   return `<header class="public-header"><div class="narrow bar">${logo()}
     <div class="header-actions">${lookup("header-lookup", { compact: true })}
-    <a class="button pill" href="/#connect">Connect your agent</a></div>
+    ${hoard ? `<a class="mobile-hoard-search" href="/#lookup" aria-label="Find a hoard">${icon("search")}</a>` : ""}
+    <a class="button pill" href="/#connect">${hoard ? '<span class="desktop-connect">Connect your agent</span><span class="mobile-connect">Connect agent</span>' : "Connect your agent"}</a></div>
   </div></header><script src="/lookup.js" defer></script>`;
 }
 
@@ -141,12 +142,13 @@ function savedDate(createdAt) {
   return `<time datetime="${escapeHtml(createdAt)}">Saved ${date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}</time>`;
 }
 
-function renderLink({ url, title, createdAt }) {
+function renderLink({ url, title, description, createdAt }) {
   const domain = new URL(url).hostname;
   const date = savedDate(createdAt);
   return `<li class="save-row"><span class="link-initial" aria-hidden="true">${escapeHtml(domain.charAt(0).toUpperCase())}</span>
     <div><a class="save-title" target="_blank" rel="noopener noreferrer" href="${escapeHtml(url)}">${escapeHtml(title || url)}</a>
-    <p class="save-meta">${escapeHtml(domain)}${date ? " · " + date : ""}</p></div></li>`;
+    <p class="save-meta">${escapeHtml(domain)}${date ? " · " + date : ""}</p>
+    ${description ? `<p class="save-description">${escapeHtml(description)}</p>` : ""}</div></li>`;
 }
 
 function renderBook({ hiveId, title, authors, createdAt }) {
@@ -189,13 +191,13 @@ export function publicPage(origin, account, saves, selected) {
   ];
   return layout(
     `Public saves · ${displayName || handle || did}`,
-    `${publicHeader()}
+    `${publicHeader(true)}
     <main class="narrow shelf">
       <section class="profile" aria-label="Account">
         <div class="profile-info"><span class="avatar" aria-hidden="true">${escapeHtml((displayName || handle || "T").charAt(0).toUpperCase())}
           ${avatar ? `<img data-shelf-image src="${escapeHtml(avatar)}" alt="" width="80" height="80" decoding="async">` : ""}
         </span>
-          <div><h1>${escapeHtml(name)}</h1><p class="identity">${identity}</p><p class="public-note">${icon("globe")} Public saves. Anyone can see this page.</p></div></div>
+          <div class="profile-details"><h1>${escapeHtml(name)}</h1><p class="identity">${identity}</p></div><p class="public-note">${icon("globe")} Public saves. Anyone can see this page.</p></div>
         ${saves.urls.length || saves.books.length ? `<img class="shelf-art" src="/brand/${selected}.webp" alt="">` : ""}
       </section>
       <nav class="shelf-tabs" aria-label="Saves">${tabs.map(({ label, id, items }) => `<a href="${url}?view=${id}" ${selected === id ? 'aria-current="page"' : ""}>${label} <span>${items.length}</span></a>`).join("")}</nav>
@@ -212,6 +214,7 @@ export function publicPage(origin, account, saves, selected) {
         .join("")}
     </main>${footer()}<script src="/shelf-images.js" defer></script>`,
     url,
+    "hoard-page",
   );
 }
 

@@ -439,7 +439,16 @@ footer {
   justify-content: space-between;
 }
 .profile-info {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 20px;
   min-width: 0;
+}
+.profile-info .avatar {
+  grid-row: span 2;
+}
+.profile-info .public-note {
+  grid-column: 2;
 }
 .profile h1 {
   font-size: clamp(1.65rem, 4vw, 2.12rem);
@@ -618,6 +627,12 @@ a.save-title:hover {
 .status-card img {
   width: 170px;
 }
+.mobile-hoard-search,
+.mobile-connect,
+.save-description {
+  display: none;
+}
+
 @media (max-width: 580px) {
   .landing-header nav {
     gap: 4px;
@@ -633,5 +648,136 @@ a.save-title:hover {
   }
   .shelf-art {
     width: 110px;
+  }
+  .hoard-page .narrow {
+    padding-inline: 16px;
+  }
+  .hoard-page .public-header .bar {
+    min-height: 64px;
+    padding-block: 10px;
+    flex-wrap: nowrap;
+  }
+  .hoard-page .public-header .logo img {
+    height: 34px;
+  }
+  .hoard-page .public-header .header-actions {
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    width: auto;
+  }
+  .hoard-page .header-actions .compact,
+  .desktop-connect {
+    display: none;
+  }
+  .mobile-hoard-search {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    color: var(--ink);
+  }
+  .mobile-connect {
+    display: inline;
+  }
+  .hoard-page .header-actions .pill {
+    min-height: 40px;
+    padding-inline: 14px;
+    white-space: nowrap;
+  }
+  .shelf {
+    padding-block: 20px 48px;
+  }
+  .profile {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 10px 12px;
+  }
+  .profile-info {
+    display: contents;
+  }
+  .profile h1 {
+    font-size: 1.5rem;
+  }
+  .profile-details {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .profile-info .avatar {
+    grid-row: 1;
+  }
+  .profile-info .public-note {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: start;
+    margin: 0;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--mint);
+    font-size: 0.78rem;
+    line-height: 1.35;
+  }
+  .public-note svg {
+    width: 14px;
+    height: 14px;
+  }
+  .avatar {
+    font-size: 1.5rem;
+    box-shadow: 0 0 0 2px var(--line);
+  }
+  .shelf-art {
+    grid-column: 3;
+    grid-row: 1;
+    width: 76px;
+  }
+  .shelf-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
+    margin: 16px -16px 12px;
+    padding-inline: 16px;
+    text-align: center;
+  }
+  .shelf-tabs a[aria-current] {
+    color: var(--ink);
+  }
+  .shelf-tabs a[aria-current] span {
+    color: white;
+    background: var(--purple);
+  }
+  .save-row {
+    padding: 14px 0;
+  }
+  .save-row .link-initial {
+    display: none;
+  }
+  .save-row .save-title {
+    font-size: 1.06rem;
+    line-height: 1.25;
+  }
+  .save-row:has(.link-initial) > div {
+    line-height: 1.35;
+  }
+  .save-row:has(.link-initial) .save-title {
+    color: var(--ink);
+  }
+  .save-meta {
+    margin-top: 4px;
+    font-size: 0.82rem;
+  }
+  .save-description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    margin-top: 5px;
+    font-size: 0.9rem;
+    line-height: 1.5;
+  }
+  .hoard-page footer .bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding-block: 20px 26px;
   }
 }
