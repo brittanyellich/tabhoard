@@ -49,3 +49,7 @@ npm run check
 ```
 
 Set `SEMBLE_REF` and `BOOKHIVE_REF` to run the upstream compatibility test against the pinned checkouts described in [the kit handoff](HANDOFF.md). The default paths are `/private/tmp/savelater-ref-semble` and `/private/tmp/savelater-ref-bookhive`.
+
+## License
+
+Original code is available under the [MIT License](LICENSE). Third-party assets, trademarks and dependencies retain their respective terms.

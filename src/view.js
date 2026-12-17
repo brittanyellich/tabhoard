@@ -31,6 +31,18 @@ function layout(title, body, canonical, pageClass) {
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
+${
+  title === "Tabhoard"
+    ? `<meta name="description" content="Save books and links with your agent and browse your public reading list.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Tabhoard">
+<meta property="og:description" content="Save books and links with your agent and browse your public reading list.">
+<meta property="og:image" content="https://tabhoard.at/favicon-512.png">
+<meta property="og:image:alt" content="Tabhoard icon">
+<meta name="twitter:card" content="summary">`
+    : ""
+}
+
 ${canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : ""}
 <link rel="icon" href="/favicon.ico">
 ${[16, 32, 48, 192, 512].map((size) => `<link rel="icon" type="image/png" sizes="${size}x${size}" href="/favicon-${size}.png">`).join("\n")}
