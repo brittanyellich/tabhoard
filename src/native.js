@@ -66,6 +66,8 @@ export async function listRecords(
 }
 
 // maxBytes is shared by both collections so one request can't hold two full budgets.
+// The scans run in parallel, so a request can briefly exceed it by the other scan's one
+// in-flight page (capped at 1 MB by safeFetch); both stop before reading another page.
 export async function listSaves(repo, maxBytes = MAX_REPO_RECORD_BYTES) {
   const budget = { bytes: maxBytes };
   const [cards, books] = await Promise.all([
