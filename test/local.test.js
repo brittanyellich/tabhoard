@@ -491,9 +491,10 @@ test("agent docs, root resource metadata, instructions and /mcp query params", a
   for (const needle of [
     origin + "/mcp",
     origin + "/register",
-    "Scope: saves",
+    "Scopes: `saves`",
     "15 minutes",
-    "45 days",
+    "45 days from sign-in; refreshing does not extend it",
+    "?codemode=false",
     "list_saves",
     "save_url",
     "save_book",
@@ -508,7 +509,7 @@ test("agent docs, root resource metadata, instructions and /mcp query params", a
     await fetch(origin + "/.well-known/oauth-protected-resource/mcp")
   ).json();
   assert.equal(root.resource, origin + "/mcp");
-  assert.deepEqual(root.authorization_servers, suffixed.authorization_servers);
+  assert.deepEqual(root, suffixed);
   assert.deepEqual(root.scopes_supported, ["saves"]);
 
   assert.equal((await fetch(origin + "/mcp?codemode=false")).status, 401);
