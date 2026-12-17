@@ -173,6 +173,17 @@ export function installOAuth(
     }),
   );
 
+  // Some clients probe the root path before the path-suffixed RFC 9728 URL.
+  app.get("/.well-known/oauth-protected-resource", (_req, res) =>
+    res.json({
+      resource: resource.href,
+      authorization_servers: [new URL(origin).href],
+      scopes_supported: [MCP_SCOPE],
+      resource_name: "Tabhoard",
+      resource_documentation: new URL(origin).href,
+    }),
+  );
+
   app.use("/oauth", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
