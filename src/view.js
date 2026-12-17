@@ -250,13 +250,23 @@ export function lookupError(actor, unavailable = false) {
   );
 }
 
-export function connectPage(transaction, actor = "", error = "") {
+export function connectPage(
+  transaction,
+  { name, redirectHost },
+  actor = "",
+  error = "",
+) {
   return layout(
     "Connect your agent · Tabhoard",
     `<main class="auth-shell">${logo()}
     <section class="auth-card card stack"><div class="stack">
       <h1>Connect your agent</h1>
-      <p>Your agent is asking to save public links and books to your Tabhoard lists and read them back. Tabhoard will create a Semble collection with your first link save.</p>
+      <p>An app is asking to save public links and books to your Tabhoard lists and read them back. Tabhoard will create a Semble collection with your first link save.</p>
+      <dl class="connect-requester">
+        <dt>App name (set by the app, not verified)</dt><dd>${name ? escapeHtml(name) : "Not given"}</dd>
+        <dt>Access will be sent to</dt><dd><strong>${escapeHtml(redirectHost)}</strong></dd>
+      </dl>
+      <p>Only approve if you started this connection and recognize <strong>${escapeHtml(redirectHost)}</strong>. Anyone who controls that site can save to your public lists for up to 45 days.</p>
     </div>
     <form method="post" action="/oauth/connect" class="stack">
       <input name="transaction" type="hidden" value="${escapeHtml(transaction)}">
@@ -265,7 +275,7 @@ export function connectPage(transaction, actor = "", error = "") {
           placeholder="alice.bsky.social or did:plc:…" value="${escapeHtml(actor)}" aria-describedby="actor-help"${error ? ' aria-invalid="true"' : ""}>
         <p id="actor-help" ${error ? 'class="field-error" role="alert"' : ""}>${error ? escapeHtml(error) : "Next, you’ll approve access on your account’s sign-in page."}</p>
       </div>
-      <button class="button">Continue ${icon("arrow")}</button>
+      <button class="button">Approve and continue ${icon("arrow")}</button>
     </form></section>
     <p>Don’t have an account? <a href="https://bsky.app">Create one on Bluesky</a></p>
   </main>`,

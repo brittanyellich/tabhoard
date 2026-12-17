@@ -23,7 +23,8 @@ export function requireSaveScopes(grantedScope) {
 const safeFetch = createSafeFetch({
   allowImplicitRedirect: true,
   timeout: 12000,
-  responseMaxSize: 4 * 1024 * 1024,
+  // A listRecords page holds at most 100 records; 1 MB leaves room for long reviews.
+  responseMaxSize: 1024 * 1024,
 });
 
 const oauthFetch = createSafeFetch({

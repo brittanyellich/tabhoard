@@ -781,3 +781,19 @@ a.save-title:hover {
     padding-block: 20px 26px;
   }
 }
+
+.connect-requester {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.connect-requester dt {
+  font-size: 0.875rem;
+  opacity: 0.75;
+}
+
+.connect-requester dd {
+  margin: 0 0 0.5rem;
+}

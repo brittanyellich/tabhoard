@@ -5,8 +5,10 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Lexicons } from "@atproto/lexicon";
 import { createAtproto, requireSaveScopes } from "../src/atproto.js";
+import { connectPage } from "../src/view.js";
 import {
   BOOK,
+  listSaves,
   CARD,
   COLLECTION,
   COLLECTION_LINK,
@@ -16,7 +18,7 @@ import {
   saveUrl,
   saveUrlToCollection,
 } from "../src/native.js";
-import { MCP_INSTRUCTIONS } from "../src/app.js";
+import { MCP_INSTRUCTIONS, concurrencyLimit } from "../src/app.js";
 import { connectClient } from "../scripts/client.js";
 import { appProfile } from "../scripts/profile.js";
 import {
@@ -45,7 +47,12 @@ async function connect(fixture, captureTokens) {
       const rejected = await fetch(connectUrl);
       assert.equal(rejected.status, 400);
       const consent = await fetch(connectUrl, { headers: { Cookie: cookie } });
-      assert.match(await consent.text(), /save public links and books/);
+      const consentHtml = await consent.text();
+      assert.match(consentHtml, /save public links and books/);
+      assert.match(consentHtml, /Tabhoard Reference CLI/);
+      assert.match(consentHtml, /not verified/);
+      assert.match(consentHtml, /<strong>127\.0\.0\.1:32123<\/strong>/);
+      assert.match(consentHtml, /Approve and continue/);
       const invalid = await fetch(connectUrl.origin + "/oauth/connect", {
         method: "POST",
         headers: { Cookie: cookie, Origin: origin },
@@ -540,4 +547,75 @@ test("agent docs, root resource metadata, instructions and /mcp query params", a
   const body = await response.json();
   assert.equal(body.result.serverInfo.name, "tabhoard");
   assert.equal(body.result.instructions, MCP_INSTRUCTIONS);
+});
+
+test("connect page escapes the client name and shows the redirect host", () => {
+  const html = connectPage("t", {
+    name: "<script>alert(1)</script>",
+    redirectHost: "attacker.example",
+  });
+  assert.ok(!html.includes("<script>alert(1)"));
+  assert.match(html, /&lt;script&gt;/);
+  assert.match(html, /<strong>attacker\.example<\/strong>/);
+  assert.match(
+    connectPage("t", { name: "", redirectHost: "x.example" }),
+    /Not given/,
+  );
+});
+
+test("public listing shares one byte budget across both collections", async () => {
+  const big = { uri: "at://x", cid: "c", value: { pad: "x".repeat(600_000) } };
+  let reads = 0;
+  const repo = {
+    async read() {
+      reads++;
+      return { records: [big], cursor: "c" + reads };
+    },
+  };
+  await assert.rejects(listSaves(repo, 1_000_000), /scan limit/);
+  assert.ok(reads <= 3, `stopped after ${reads} pages`);
+});
+
+test("concurrency limit returns 503 with Retry-After when full and frees slots", () => {
+  const limit = concurrencyLimit(1);
+  const listeners = [];
+  const response = () => {
+    const res = {
+      status(code) {
+        res.code = code;
+        return res;
+      },
+      set(key, value) {
+        res[key] = value;
+        return res;
+      },
+      send() {
+        return res;
+      },
+      once(event, fn) {
+        listeners.push(fn);
+      },
+    };
+    return res;
+  };
+  let passed = 0;
+  limit({}, response(), () => passed++);
+  const busy = response();
+  limit({}, busy, () => passed++);
+  assert.equal(passed, 1);
+  assert.equal(busy.code, 503);
+  assert.equal(busy["Retry-After"], "5");
+  listeners[0]();
+  listeners[1]();
+  limit({}, response(), () => passed++);
+  assert.equal(passed, 2);
+});
+
+test("hoard pages are rate limited per client", async (t) => {
+  const fixture = await startFixture();
+  t.after(() => fixture.stop());
+  let status;
+  for (let i = 0; i < 31; i++)
+    status = (await fetch(fixture.origin + "/u/unknown.example")).status;
+  assert.equal(status, 429);
 });

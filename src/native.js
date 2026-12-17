@@ -30,11 +30,14 @@ function cardUrl(value) {
   }
 }
 
-export async function listRecords(repo, collection) {
+export async function listRecords(
+  repo,
+  collection,
+  budget = { bytes: MAX_REPO_RECORD_BYTES },
+) {
   const records = [];
   const cursors = new Set();
   const signal = AbortSignal.timeout(20_000);
-  let bytes = 0;
   let cursor;
   do {
     signal.throwIfAborted();
@@ -49,8 +52,8 @@ export async function listRecords(repo, collection) {
       (page.cursor != null && typeof page.cursor !== "string")
     )
       throw new Error("The PDS returned an invalid record page.");
-    bytes += Buffer.byteLength(JSON.stringify(page.records));
-    if (bytes > MAX_REPO_RECORD_BYTES)
+    budget.bytes -= Buffer.byteLength(JSON.stringify(page.records));
+    if (budget.bytes < 0)
       throw new Error("This collection exceeds Tabhoard’s scan limit.");
     records.push(...page.records);
     cursor = page.cursor;
@@ -62,10 +65,12 @@ export async function listRecords(repo, collection) {
   throw new Error("This collection exceeds Tabhoard’s scan limit.");
 }
 
-export async function listSaves(repo) {
+// maxBytes is shared by both collections so one request can't hold two full budgets.
+export async function listSaves(repo, maxBytes = MAX_REPO_RECORD_BYTES) {
+  const budget = { bytes: maxBytes };
   const [cards, books] = await Promise.all([
-    listRecords(repo, CARD),
-    listRecords(repo, BOOK),
+    listRecords(repo, CARD, budget),
+    listRecords(repo, BOOK, budget),
   ]);
   return {
     urls: cards.flatMap(({ uri, value }) => {

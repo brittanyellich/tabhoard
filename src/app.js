@@ -1,4 +1,5 @@
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import { fileURLToPath } from "node:url";
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
 import { getOAuthProtectedResourceMetadataUrl } from "@modelcontextprotocol/sdk/server/auth/router.js";
@@ -13,6 +14,31 @@ import { connectionStatus, landing, lookupError, publicPage } from "./view.js";
 export const MCP_INSTRUCTIONS =
   "Save public URLs or books to the signed-in person's Semble Tabhoard. Call list_saves before saving to avoid duplicates; save_url is idempotent.";
 
+const PUBLIC_PAGE_BYTES = 4 * 1024 * 1024;
+
+// Bounds work that unauthenticated visitors can make the single container do at once.
+export function concurrencyLimit(max) {
+  let active = 0;
+  return (_req, res, next) => {
+    if (active >= max)
+      return res
+        .status(503)
+        .set("Retry-After", "5")
+        .send("Tabhoard is busy. Try again in a few seconds.");
+    active++;
+    let done = false;
+    const release = () => {
+      if (!done) {
+        done = true;
+        active--;
+      }
+    };
+    res.once("finish", release);
+    res.once("close", release);
+    next();
+  };
+}
+
 export function createApp({ origin, atproto, example, store, proxy = false }) {
   const app = express();
   app.disable("x-powered-by");
@@ -26,7 +52,22 @@ export function createApp({ origin, atproto, example, store, proxy = false }) {
     });
     next();
   });
-  const { provider, resource } = installOAuth(app, origin, atproto, store);
+  const publicLimit = [
+    rateLimit({
+      windowMs: 60_000,
+      limit: 30,
+      standardHeaders: "draft-8",
+      legacyHeaders: false,
+    }),
+    concurrencyLimit(4),
+  ];
+  const { provider, resource } = installOAuth(
+    app,
+    origin,
+    atproto,
+    store,
+    publicLimit,
+  );
   app.use(
     "/mcp",
     (req, res, next) => {
@@ -133,7 +174,7 @@ export function createApp({ origin, atproto, example, store, proxy = false }) {
       return res.status(400).send(lookupError(""));
     res.redirect(303, "/u/" + encodeURIComponent(cleaned));
   });
-  app.get("/u/:actor", async (req, res) => {
+  app.get("/u/:actor", publicLimit, async (req, res) => {
     const { actor } = req.params;
     const selected = req.query.view === "books" ? "books" : "links";
     res.set("Cache-Control", "no-store");
@@ -149,7 +190,7 @@ export function createApp({ origin, atproto, example, store, proxy = false }) {
         );
       }
       const [saves, profile] = await Promise.all([
-        listSaves(account.repo),
+        listSaves(account.repo, PUBLIC_PAGE_BYTES),
         atproto.publicProfile(account.did),
       ]);
       res.send(publicPage(origin, { ...account, ...profile }, saves, selected));

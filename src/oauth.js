@@ -21,6 +21,7 @@ export function installOAuth(
   origin,
   atproto,
   store = (_name, ttl) => expiringStore(ttl),
+  connectLimit = [],
 ) {
   const resource = new URL("/mcp", origin);
   const clients = store("clients", REGISTRATION_TTL);
@@ -111,6 +112,10 @@ export function installOAuth(
       const browser = nonce();
       await pending.set(transaction, {
         clientId: client.client_id,
+        clientName:
+          typeof client.client_name === "string"
+            ? client.client_name.slice(0, 100)
+            : "",
         params,
         browser,
       });
@@ -189,6 +194,11 @@ export function installOAuth(
     next();
   });
 
+  function requester(grant) {
+    const redirect = new URL(grant.params.redirectUri);
+    return { name: grant.clientName, redirectHost: redirect.host };
+  }
+
   async function browserGrant(req, transaction) {
     if (typeof transaction !== "string" || !/^[\w-]{43}$/.test(transaction))
       return;
@@ -201,22 +211,22 @@ export function installOAuth(
 
   app.get("/oauth/connect", async (req, res) => {
     const transaction = req.query.transaction;
-    if (!(await browserGrant(req, transaction)))
-      return res.status(400).send(connectionStatus());
+    const grant = await browserGrant(req, transaction);
+    if (!grant) return res.status(400).send(connectionStatus());
     // Keep the same-origin form's Origin header available for the CSRF check.
-    res.set("Referrer-Policy", "same-origin").send(connectPage(transaction));
+    res
+      .set("Referrer-Policy", "same-origin")
+      .send(connectPage(transaction, requester(grant)));
   });
 
   app.post(
     "/oauth/connect",
+    connectLimit,
     express.urlencoded({ extended: false, limit: "4kb" }),
     async (req, res) => {
       const { transaction, actor } = req.body ?? {};
-      if (
-        !(await browserGrant(req, transaction)) ||
-        typeof actor !== "string" ||
-        actor.length > 256
-      ) {
+      const grant = await browserGrant(req, transaction);
+      if (!grant || typeof actor !== "string" || actor.length > 256) {
         return res.status(400).send(connectionStatus());
       }
       if (req.get("Origin") !== origin) return res.sendStatus(403);
@@ -231,6 +241,7 @@ export function installOAuth(
           .send(
             connectPage(
               transaction,
+              requester(grant),
               actor,
               "We couldn’t start sign-in for that Atmosphere account. Check the spelling and try again.",
             ),
