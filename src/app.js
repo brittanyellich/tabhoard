@@ -7,7 +7,11 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import { listSaves, saveBook, saveUrlToCollection } from "./native.js";
 import { installOAuth, MCP_SCOPE } from "./oauth.js";
+import { llmsTxt } from "./llms.js";
 import { connectionStatus, landing, lookupError, publicPage } from "./view.js";
+
+export const MCP_INSTRUCTIONS =
+  "Save public URLs or books to the signed-in person's Semble Tabhoard. Call list_saves before saving to avoid duplicates; save_url is idempotent.";
 
 export function createApp({ origin, atproto, example, store, proxy = false }) {
   const app = express();
@@ -40,7 +44,10 @@ export function createApp({ origin, atproto, example, store, proxy = false }) {
   );
   app.post("/mcp", express.json({ limit: "32kb" }), async (req, res) => {
     const { did } = req.auth.extra;
-    const server = new McpServer({ name: "tabhoard", version: "1.0.0" });
+    const server = new McpServer(
+      { name: "tabhoard", version: "1.0.0" },
+      { instructions: MCP_INSTRUCTIONS },
+    );
     const publicUrl = origin + "/u/" + encodeURIComponent(did);
     const tool = (name, options, fn) =>
       server.registerTool(name, options, async (input) => {
@@ -114,6 +121,9 @@ export function createApp({ origin, atproto, example, store, proxy = false }) {
   });
   app.all("/mcp", (_req, res) => res.set("Allow", "POST").sendStatus(405));
 
+  app.get("/llms.txt", (_req, res) =>
+    res.type("text/plain; charset=utf-8").send(llmsTxt(origin)),
+  );
   app.get("/health", (_req, res) => res.sendStatus(204));
   app.get("/", (_req, res) => res.send(landing(origin, example)));
   app.get("/lookup", (req, res) => {

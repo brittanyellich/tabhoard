@@ -16,6 +16,7 @@ import {
   saveUrl,
   saveUrlToCollection,
 } from "../src/native.js";
+import { MCP_INSTRUCTIONS } from "../src/app.js";
 import { connectClient } from "../scripts/client.js";
 import { appProfile } from "../scripts/profile.js";
 import {
@@ -477,4 +478,64 @@ test("MCP refresh still works on day 31 and accepts only one concurrent rotation
   } finally {
     t.mock.timers.reset();
   }
+});
+
+test("agent docs, root resource metadata, instructions and /mcp query params", async (t) => {
+  const fixture = await startFixture();
+  t.after(() => fixture.stop());
+  const { origin } = fixture;
+  const llms = await fetch(origin + "/llms.txt");
+  assert.equal(llms.status, 200);
+  assert.match(llms.headers.get("content-type"), /^text\/plain/);
+  const text = await llms.text();
+  for (const needle of [
+    origin + "/mcp",
+    origin + "/register",
+    "Scope: saves",
+    "15 minutes",
+    "45 days",
+    "list_saves",
+    "save_url",
+    "save_book",
+    "## Errors",
+  ])
+    assert.ok(text.includes(needle), needle);
+
+  const root = await (
+    await fetch(origin + "/.well-known/oauth-protected-resource")
+  ).json();
+  const suffixed = await (
+    await fetch(origin + "/.well-known/oauth-protected-resource/mcp")
+  ).json();
+  assert.equal(root.resource, origin + "/mcp");
+  assert.deepEqual(root.authorization_servers, suffixed.authorization_servers);
+  assert.deepEqual(root.scopes_supported, ["saves"]);
+
+  assert.equal((await fetch(origin + "/mcp?codemode=false")).status, 401);
+  let tokens;
+  const client = await connect(fixture, (result) => (tokens = result));
+  t.after(() => client.close());
+  assert.equal(client.getInstructions(), MCP_INSTRUCTIONS);
+  const response = await fetch(origin + "/mcp?codemode=false&x=1", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + tokens.access_token,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "test", version: "1" },
+      },
+    }),
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.result.serverInfo.name, "tabhoard");
+  assert.equal(body.result.instructions, MCP_INSTRUCTIONS);
 });
