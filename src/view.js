@@ -77,7 +77,7 @@ function publicHeader(hoard = false) {
 function footer(landingPage = false) {
   return `<footer><div class="${landingPage ? "wide" : "narrow"} bar">
     <p class="tagline">Hoard happily. Browse freely.</p>
-    ${landingPage ? '<nav aria-label="Footer"><a href="https://atproto.com">AT Protocol</a><a href="https://modelcontextprotocol.io">Model Context Protocol</a></nav>' : '<a href="/#connect">Start your own hoard</a>'}
+    ${landingPage ? '<nav aria-label="Footer"><a href="https://brittanyellich.com/">Brittany Ellich</a><a href="https://agentapps.at/">Agent Apps</a><a href="https://atproto.com/">AT Protocol</a><a href="https://github.com/brittanyellich/tabhoard">Source code</a><a href="https://agentapps.at/apps/tabhoard.md">For agents</a><a href="https://modelcontextprotocol.io">Model Context Protocol</a></nav>' : '<a href="/#connect">Start your own hoard</a>'}
   </div></footer>`;
 }
 
