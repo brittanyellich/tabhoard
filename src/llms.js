@@ -21,7 +21,7 @@ export function llmsTxt(origin) {
 - \`save_book {title?, author?, hiveId?}\`: add a book to the BookHive Want to Read shelf. Give a title (and author if known) or a hiveId. If the result is \`clarify\`, ask the person which choice they mean and retry with its hiveId. An existing library entry keeps its status.
 - \`list_saves {}\`: list public Semble links and BookHive Want to Read books, including saves from other apps.
 
-Every result includes \`publicUrl\`, the person's public hoard page.
+Successful results include \`publicUrl\`, the person's public hoard page.
 
 ## Rules
 
