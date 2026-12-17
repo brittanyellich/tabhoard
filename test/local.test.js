@@ -498,7 +498,8 @@ test("agent docs, root resource metadata, instructions and /mcp query params", a
     "list_saves",
     "save_url",
     "save_book",
-    "## Errors",
+    "## Rules",
+    "invalid_grant",
   ])
     assert.ok(text.includes(needle), needle);
 
