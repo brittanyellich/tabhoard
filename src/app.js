@@ -22,6 +22,7 @@ export function createApp({ origin, atproto, example, store, proxy = false }) {
       "Content-Security-Policy":
         "default-src 'none'; style-src 'self'; img-src 'self' https://bookhive.buzz https://cdn.bsky.app; font-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'",
       "Referrer-Policy": "no-referrer",
+      "Strict-Transport-Security": "max-age=31536000",
       "X-Content-Type-Options": "nosniff",
     });
     next();
