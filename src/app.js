@@ -39,7 +39,14 @@ export function concurrencyLimit(max) {
   };
 }
 
-export function createApp({ origin, atproto, example, store, proxy = false }) {
+export function createApp({
+  origin,
+  atproto,
+  example,
+  store,
+  proxy = false,
+  resolveClient,
+}) {
   const app = express();
   app.disable("x-powered-by");
   if (proxy) app.set("trust proxy", 1);
@@ -68,6 +75,7 @@ export function createApp({ origin, atproto, example, store, proxy = false }) {
     atproto,
     store,
     publicLimit,
+    resolveClient,
   );
   app.use(
     "/mcp",

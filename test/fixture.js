@@ -73,7 +73,11 @@ function close(server) {
   );
 }
 
-export async function startFixture({ port = 0, seed = false } = {}) {
+export async function startFixture({
+  port = 0,
+  seed = false,
+  resolveClient,
+} = {}) {
   const directory = await mkdtemp(join(tmpdir(), "tabhoard-"));
   const cleanup = [() => rm(directory, { recursive: true, force: true })];
   async function stop() {
@@ -178,7 +182,7 @@ export async function startFixture({ port = 0, seed = false } = {}) {
     const appServer = await listen((req, res) => app(req, res), port);
     cleanup.push(() => close(appServer));
     origin = appOrigin("http://127.0.0.1:" + appServer.address().port);
-    app = createApp({ origin, atproto, example: HANDLE });
+    app = createApp({ origin, atproto, example: HANDLE, resolveClient });
     return { origin, repo, nativeCreate, stop, pdsOrigin };
   } catch (error) {
     await stop();
