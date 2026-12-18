@@ -8,7 +8,7 @@ export function llmsTxt(origin) {
 ## For agents
 
 - MCP server (Streamable HTTP, POST only): ${origin}/mcp
-- Sign-in: OAuth 2.1 with PKCE (S256). Register your client with Dynamic Client Registration at ${origin}/register; authorization server metadata is at ${origin}/.well-known/oauth-authorization-server. The person signs in with their Atmosphere handle in a browser.
+- Sign-in: OAuth 2.1 with PKCE (S256). Register your client with Dynamic Client Registration at ${origin}/register, or use an HTTPS client ID metadata document URL as your client_id (public clients with HTTPS redirect URIs only); authorization server metadata is at ${origin}/.well-known/oauth-authorization-server. The person signs in with their Atmosphere handle in a browser.
 - Protected-resource metadata: ${origin}/.well-known/oauth-protected-resource and ${origin}/.well-known/oauth-protected-resource/mcp
 - Scopes: \`saves\` (save links and books, and list them). It is the only scope.
 - Lifetimes: access tokens 15 minutes. Refresh tokens are single-use and rotate on every refresh. A connection lasts 45 days from sign-in; refreshing does not extend it, so sign in again after that. A client registration expires 90 days after its last authorization.

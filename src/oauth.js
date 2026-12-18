@@ -5,7 +5,16 @@ import {
   InvalidTargetError,
   InvalidTokenError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
-import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
+import {
+  createOAuthMetadata,
+  mcpAuthRouter,
+} from "@modelcontextprotocol/sdk/server/auth/router.js";
+import {
+  createClientMetadataResolver,
+  isUrlClientId,
+  MUSE_PATH,
+  museClient,
+} from "./client-metadata.js";
 import { expiringStore, nonce } from "./store.js";
 import { connectPage, connectionStatus } from "./view.js";
 
@@ -22,6 +31,7 @@ export function installOAuth(
   atproto,
   store = (_name, ttl) => expiringStore(ttl),
   connectLimit = [],
+  resolveClient = createClientMetadataResolver(origin),
 ) {
   const resource = new URL("/mcp", origin);
   const clients = store("clients", REGISTRATION_TTL);
@@ -72,9 +82,17 @@ export function installOAuth(
     return grant;
   }
 
+  const muse = museClient(origin);
+  const metadataClient = (id) => id === muse.client_id || isUrlClientId(id);
+
   const provider = {
     clientsStore: {
-      getClient: clients.get,
+      getClient: (id) =>
+        id === muse.client_id
+          ? { ...muse }
+          : isUrlClientId(id)
+            ? resolveClient(id)
+            : clients.get(id),
       async registerClient(metadata) {
         const validRedirects = metadata.redirect_uris.every((uri) => {
           const url = new URL(uri);
@@ -107,7 +125,8 @@ export function installOAuth(
     async authorize(client, params, res) {
       verifyResource(params.resource);
       verifyScopes(params.scopes);
-      await clients.set(client.client_id, client);
+      if (!metadataClient(client.client_id))
+        await clients.set(client.client_id, client);
       const transaction = nonce();
       const browser = nonce();
       await pending.set(transaction, {
@@ -167,16 +186,30 @@ export function installOAuth(
     },
   };
 
-  app.use(
-    mcpAuthRouter({
-      provider,
-      issuerUrl: new URL(origin),
-      resourceServerUrl: resource,
-      scopesSupported: [MCP_SCOPE],
-      resourceName: "Tabhoard",
-      serviceDocumentationUrl: new URL(origin),
-    }),
+  const authOptions = {
+    provider,
+    issuerUrl: new URL(origin),
+    resourceServerUrl: resource,
+    scopesSupported: [MCP_SCOPE],
+    resourceName: "Tabhoard",
+    serviceDocumentationUrl: new URL(origin),
+  };
+  const authMetadata = {
+    ...createOAuthMetadata(authOptions),
+    client_id_metadata_document_supported: true,
+  };
+  app.get("/.well-known/oauth-authorization-server", (_req, res) =>
+    res.set("Access-Control-Allow-Origin", "*").json(authMetadata),
   );
+  app.get(MUSE_PATH, (_req, res) =>
+    res
+      .set({
+        "Access-Control-Allow-Origin": "*",
+        "Cache-Control": "public, max-age=300",
+      })
+      .json(muse),
+  );
+  app.use(mcpAuthRouter(authOptions));
 
   // Some clients probe the root path before the path-suffixed RFC 9728 URL.
   app.get("/.well-known/oauth-protected-resource", (_req, res) =>
