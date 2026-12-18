@@ -174,6 +174,16 @@ export function createApp({
   app.get("/llms.txt", (_req, res) =>
     res.type("text/plain; charset=utf-8").send(llmsTxt(origin)),
   );
+  const securityTxt = [
+    "Contact: https://github.com/brittanyellich/tabhoard/security/advisories/new",
+    "Expires: 2027-12-18T00:00:00.000Z",
+    "Preferred-Languages: en",
+    `Canonical: ${origin}/.well-known/security.txt`,
+    "",
+  ].join("\n");
+  app.get(["/.well-known/security.txt", "/security.txt"], (_req, res) =>
+    res.type("text/plain; charset=utf-8").send(securityTxt),
+  );
   app.get("/health", (_req, res) => res.sendStatus(204));
   app.get("/", (_req, res) => res.send(landing(origin, example)));
   app.get("/lookup", (req, res) => {
