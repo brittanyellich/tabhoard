@@ -619,3 +619,23 @@ test("hoard pages are rate limited per client", async (t) => {
     status = (await fetch(fixture.origin + "/u/unknown.example")).status;
   assert.equal(status, 429);
 });
+
+test("security.txt is served at both paths as plain text", async (t) => {
+  const fixture = await startFixture();
+  t.after(() => fixture.stop());
+  for (const path of ["/.well-known/security.txt", "/security.txt"]) {
+    const response = await fetch(fixture.origin + path);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type"), /^text\/plain/);
+    assert.equal(
+      await response.text(),
+      [
+        "Contact: https://github.com/brittanyellich/tabhoard/security/advisories/new",
+        "Expires: 2027-12-18T00:00:00.000Z",
+        "Preferred-Languages: en",
+        `Canonical: ${fixture.origin}/.well-known/security.txt`,
+        "",
+      ].join("\n"),
+    );
+  }
+});
